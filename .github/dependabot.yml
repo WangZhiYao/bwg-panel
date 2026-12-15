@@ -1,0 +1,54 @@
+# Dependabot: opens weekly dependency-upgrade PRs for both projects.
+# Each PR automatically triggers the CI workflow (.github/workflows/ci.yml).
+# Minor/patch updates are grouped into one PR; major bumps get their own PR.
+version: 2
+updates:
+  # Backend: Python (backend/requirements.txt)
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    labels: [dependencies, backend]
+    commit-message:
+      prefix: "chore(deps-backend)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Frontend: npm (frontend/package.json + package-lock.json)
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    labels: [dependencies, frontend]
+    commit-message:
+      prefix: "chore(deps-frontend)"
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Dockerfile base images (node:22-alpine, python:3.12-slim — one PR each)
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies, docker]
+    commit-message:
+      prefix: "chore(deps-docker)"
+
+  # Actions used by the workflows themselves
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: "chore(deps-ci)"

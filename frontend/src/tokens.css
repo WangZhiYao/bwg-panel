@@ -1,0 +1,87 @@
+/* 设计语言 v3「Material You 白底 Google 风」：白/浅灰表面 + Google 蓝主色 + 语义色。勿引入网络字体（离线约束）。 */
+:root {
+  /* 表面 */
+  --bg: #f8f9fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f4;
+  --surface-low: #f1f3f4;
+  --surface-high: #e8eaed;
+  --surface-highest: #dadce0;
+  --border: #e8eaed;
+  --border-strong: #dadce0;
+
+  /* 文字 */
+  --ink: #202124;
+  --ink-2: #5f6368;
+  --ink-3: #80868b;
+
+  /* 主色 Google Blue */
+  --primary: #1a73e8;
+  --primary-strong: #1557b0;
+  --primary-deep: #174ea6;
+  --primary-soft: #e8f0fe;
+  --on-primary: #ffffff;
+  --primary-container: #e8f0fe;
+  --on-primary-container: #174ea6;
+
+  /* 语义色 */
+  --ok: #188038;
+  --ok-bg: #e6f4ea;
+  --warn: #b06000;
+  --warn-strong: #e37400;
+  --warn-bg: #fef7e0;
+  --warn-border: #fde293;
+  --danger: #d93025;
+  --danger-bg: #fce8e6;
+  --danger-soft: #fce8e6;
+
+  /* 数据语义色 */
+  --traffic: #1a73e8;
+  --memory: #8e24aa;
+  --disk: #00897b;
+
+  /* 深色表面（Toast / 强提示） */
+  --dark: #202124;
+  --dark-ink: #ffffff;
+
+  --track: #e8eaed;
+  --ring-track: #dadce0;
+
+  /* 圆角阶：Material You 圆润形状 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+
+  /* 阴影：轻量、只用于卡片和浮层 */
+  --shadow-xs: 0 1px 2px rgb(32 33 36 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(32 33 36 / 0.05);
+  --shadow-md: 0 1px 2px rgb(32 33 36 / 0.05), 0 8px 24px -12px rgb(32 33 36 / 0.08);
+  --shadow-lg: 0 20px 48px rgb(32 33 36 / 0.16);
+
+  /* 焦点光环 */
+  --focus-ring: 0 0 0 3px rgb(26 115 232 / 0.16);
+
+  /* 字体 */
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --sans: system-ui, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+}
+
+/* 数字一律等宽对齐 */
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+/* 页面底色 */
+.grid-bg { background: var(--bg); }
+
+/* 状态呼吸灯 */
+@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.dot-live { animation: breathe 2.4s ease-in-out infinite; }
+
+/* 环形图角度可过渡（保留兼容） */
+@property --p { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+/* 尊重系统"减少动态效果"设置 */
+@media (prefers-reduced-motion: reduce) {
+  .dot-live { animation: none; }
+}

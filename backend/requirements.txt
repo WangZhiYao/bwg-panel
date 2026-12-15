@@ -1,0 +1,11 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.29.0
+httpx2>=0.1
+apscheduler>=3.11.3,<4
+python-dotenv>=1.0
+itsdangerous>=2.2
+bcrypt>=5.1.0,<6
+pytest>=9.2.0
+pytest-asyncio>=1.5.0
+tzdata>=2024.1

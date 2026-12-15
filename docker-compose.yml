@@ -1,0 +1,16 @@
+services:
+  bwg-panel:
+    build: .
+    image: bwg-panel:latest
+    container_name: bwg-panel
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      # 唯一需要配置的环境变量：管理员密码（每次启动同步到面板）
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请设置 ADMIN_PASSWORD，例如：ADMIN_PASSWORD=yourpass docker compose up -d}
+    volumes:
+      - bwg-data:/data
+
+volumes:
+  bwg-data:
