@@ -3,7 +3,7 @@ export class ApiError extends Error {
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
-import type { AlertRow, HistoryRange, HistoryResult, Meta, OpsLogRow, PanelSettings, PowerAction, ServerSummary, SettingsUpdate, Snapshot } from './types'
+import type { AlertRow, BackupRow, HistoryRange, HistoryResult, Meta, OpsLogRow, PanelSettings, PowerAction, ServerSummary, SettingsUpdate, Snapshot } from './types'
 
 const AUTH_CACHE_MS = 30_000
 let authedAt = 0
@@ -81,6 +81,14 @@ export async function deleteSnapshot(id: number, fileName: string) {
 export async function restoreSnapshot(id: number, fileName: string, confirmName: string) {
   return request<{ ok: boolean }>(`/api/servers/${id}/snapshots/${encodeURIComponent(fileName)}/restore`, {
     method: 'POST', body: JSON.stringify({ confirm_name: confirmName }),
+  })
+}
+export async function getBackups(id: number) {
+  return request<{ backups: BackupRow[] }>(`/api/servers/${id}/backups`)
+}
+export async function copyBackupToSnapshot(id: number, backupToken: string) {
+  return request<{ ok: boolean }>(`/api/servers/${id}/backups/${encodeURIComponent(backupToken)}/copy-to-snapshot`, {
+    method: 'POST',
   })
 }
 

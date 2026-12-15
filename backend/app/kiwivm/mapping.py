@@ -97,3 +97,39 @@ def profile_from_info(info: dict) -> dict:
         "monthly_data_multiplier": info.get("monthly_data_multiplier"),
         "data_next_reset": reset_iso,
     }
+
+
+def normalize_backup_list(data: dict) -> list[dict]:
+    """backup/list 的 backups 实测为「backupToken → 详情」对象（空时为 []）。
+    归一为 [{backupToken, size, os, md5, timestamp}, ...]，按时间新→旧。"""
+    raw = data.get("backups") or []
+    if isinstance(raw, dict):
+        items = [{"backupToken": str(k), **(v if isinstance(v, dict) else {})}
+                 for k, v in raw.items()]
+    else:
+        items = [dict(v) for v in raw if isinstance(v, dict)]
+    items.sort(key=lambda b: int(b.get("timestamp") or 0), reverse=True)
+    return items
+
+
+def normalize_snapshot_list(data: dict) -> list[dict]:
+    """snapshot/list 空结果为 []；有条目时与 backup/list 同风格（「fileName → 详情」对象，
+    详情不含 fileName/timestamp——时间戳内嵌于文件名，如 snapshot-auto-1796626625.tar.gz）。
+    归一为 [{fileName, os, description, size, md5, sticky, purgesIn, ...}, ...]，
+    兼容旧 mock 的数组形态；timestamp 缺失时从文件名解析。"""
+    raw = data.get("snapshots") or []
+    items = []
+    if isinstance(raw, dict):
+        for name, v in raw.items():
+            item = {"fileName": str(name)}
+            if isinstance(v, dict):
+                item.update(v)
+            items.append(item)
+    else:
+        items = [dict(v) for v in raw if isinstance(v, dict)]
+    for item in items:
+        if not item.get("timestamp"):
+            m = re.search(r"(\d{10})", str(item.get("fileName") or ""))
+            if m:
+                item["timestamp"] = int(m.group(1))
+    return items

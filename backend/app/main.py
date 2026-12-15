@@ -17,7 +17,7 @@ from app import auth, models
 from app.db import Database
 from app.defaults import DEFAULTS
 from app.kiwivm.client import KiwiVMClient
-from app.routes import alerts_routes, auth_routes, meta_routes, ops_routes, power_routes, servers_routes, settings_routes, snapshots_routes
+from app.routes import alerts_routes, auth_routes, backups_routes, meta_routes, ops_routes, power_routes, servers_routes, settings_routes, snapshots_routes
 from app.state import AppState, ClientFactory
 from app.version import VERSION
 
@@ -134,6 +134,7 @@ def create_app(
     app.include_router(servers_routes.router)
     app.include_router(power_routes.router)
     app.include_router(snapshots_routes.router)
+    app.include_router(backups_routes.router)
     app.include_router(settings_routes.router)
 
     if _FRONTEND_DIST.exists():

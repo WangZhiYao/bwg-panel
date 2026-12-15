@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import models
+from app.kiwivm import mapping
 from app.kiwivm.client import KiwiVMError
 from app.state import AppState, get_state, require_auth
 
@@ -44,7 +45,7 @@ async def list_snapshots(server_id: int, state: AppState = Depends(get_state)):
         raise HTTPException(502, detail={"error": "kiwivm",
                                          "message": "KiwiVM 调用失败，请稍后重试",
                                          "detail": e.code})
-    return {"snapshots": data.get("snapshots", [])}
+    return {"snapshots": mapping.normalize_snapshot_list(data)}
 
 
 @router.post("/{server_id}/snapshots")

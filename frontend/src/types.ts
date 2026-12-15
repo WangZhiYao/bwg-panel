@@ -43,6 +43,14 @@ export interface Snapshot {
   size: number | null
 }
 
+export interface BackupRow {
+  backupToken: string
+  size: number | null
+  os: string | null
+  md5: string | null
+  timestamp: number | null
+}
+
 export type AlertType = 'offline' | 'traffic_warn' | 'traffic_critical' | 'disk_high' | 'mem_high' | 'cpu_throttle' | 'collect_error' | 'email_error'
 
 export interface AlertRow {

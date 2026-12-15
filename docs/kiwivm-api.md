@@ -67,7 +67,7 @@
 | 调用 | 参数 | 说明 |
 |---|---|---|
 | `snapshot/create` | `description`（可选） | 创建快照。返回 `notificationEmail`（任务完成后通知的邮箱） |
-| `snapshot/list` | 无 | 返回 `snapshots` 数组，每项含 `fileName`、`os`、`description`、`size`、`md5`、`sticky`、`purgesIn`、`downloadLink`、`downloadLinkSSL` |
+| `snapshot/list` | 无 | 返回 `snapshots`：**空结果为 `[]`；有条目时为「fileName → 详情」对象**（fileName 即键）。详情含 `os`、`description`、`size`、`md5`、`sticky`、`purgesIn`、`downloadLink`、`downloadLinkSSL`，**不含 fileName/timestamp**——创建时间戳内嵌于文件名（如 `snapshot-auto-1796626625.tar.gz`） |
 | `snapshot/delete` | `snapshot` | 按 `fileName` 删除快照（文件名可由 `snapshot/list` 获取） |
 | `snapshot/restore` | `snapshot` | 按 `fileName` 恢复快照（**会覆盖 VPS 上的全部数据**） |
 | `snapshot/toggleSticky` | `snapshot`, `sticky` | 设置/取消 sticky 属性（sticky 快照永不清除）。`sticky=1` 设置，`sticky=0` 取消 |
@@ -78,7 +78,7 @@
 
 | 调用 | 参数 | 说明 |
 |---|---|---|
-| `backup/list` | 无 | 返回自动备份列表 `backups` 数组，每项含 `backupToken`、`size`、`os`、`md5`、`timestamp` |
+| `backup/list` | 无 | 返回 `backups`：**「backupToken → {size, os, md5, timestamp}」对象**（2026-12-15 线上实测，非数组），条目按时间新→旧排列 |
 | `backup/copyToSnapshot` | `backupToken` | 将 `backupToken` 对应的备份复制为可恢复的快照 |
 
 ### 3.7 网络

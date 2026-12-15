@@ -43,8 +43,9 @@ async def test_snapshot_lifecycle():
     assert created["fileName"]
     lst = await c.snapshot_list()
     assert len(lst["snapshots"]) == 1
-    assert lst["snapshots"][0]["description"] == "before-upgrade"
-    assert lst["snapshots"][0]["status"] == "complete"
+    entry = lst["snapshots"][created["fileName"]]          # 真实形态：fileName 是键
+    assert entry["description"] == "before-upgrade"
+    assert "status" not in entry                            # 详情不含 status（真实契约）
     await c.snapshot_restore(created["fileName"])      # 不抛错即成功
     await c.snapshot_delete(created["fileName"])
     assert (await c.snapshot_list())["snapshots"] == []
@@ -68,7 +69,21 @@ async def test_power_state_isolated_per_veid():
 async def test_snapshot_persists_across_instances_and_seq_per_veid():
     a1 = kvmmock.MockKiwiVMClient("9000001")
     f1, f2 = await a1.snapshot_create("one"), await a1.snapshot_create("two")
-    assert (f1["fileName"], f2["fileName"]) == ("snapshot-001", "snapshot-002")
+    # 文件名内嵌时间戳（真实 API 风格）；同一秒创建靠序号区分
+    assert f1["fileName"].startswith("snapshot-auto-") and f1["fileName"].endswith("-01")
+    assert f2["fileName"].startswith("snapshot-auto-") and f2["fileName"].endswith("-02")
     a2 = kvmmock.MockKiwiVMClient("9000001")  # 新实例可见（模块级状态的契约）
-    assert [s["fileName"] for s in (await a2.snapshot_list())["snapshots"]] == ["snapshot-001", "snapshot-002"]
-    assert (await kvmmock.MockKiwiVMClient("9000002").snapshot_create())["fileName"] == "snapshot-001"
+    names = list((await a2.snapshot_list())["snapshots"])   # 真实形态：fileName 是键
+    assert names == [f1["fileName"], f2["fileName"]]
+    assert (await kvmmock.MockKiwiVMClient("9000002").snapshot_create())["fileName"].endswith("-01")
+
+
+async def test_backup_list_matches_real_api_shape():
+    """backup/list 实测为「backupToken → 详情」对象（2026-12-15 线上验证）。"""
+    c = kvmmock.MockKiwiVMClient("9000001")
+    data = await c.backup_list()
+    assert isinstance(data["backups"], dict)
+    assert set(data["backups"]) == {"bak-9000001-1", "bak-9000001-2"}
+    entry = data["backups"]["bak-9000001-1"]
+    assert entry["os"] == "mock-os-12" and entry["size"] == 1024**3
+    assert isinstance(entry["timestamp"], int)

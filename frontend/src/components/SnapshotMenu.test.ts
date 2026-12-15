@@ -9,9 +9,12 @@ vi.mock('../api', () => ({
   createSnapshot: vi.fn(),
   deleteSnapshot: vi.fn(),
   restoreSnapshot: vi.fn(),
+  getBackups: vi.fn(),
+  copyBackupToSnapshot: vi.fn(),
 }))
 
-import { createSnapshot, deleteSnapshot, getSnapshots, restoreSnapshot } from '../api'
+import { copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot } from '../api'
+import type { BackupRow } from '../types'
 
 const server = { id: 1, name: 'Mock-A' } as unknown as ServerSummary
 
@@ -29,6 +32,14 @@ beforeEach(() => {
   vi.mocked(createSnapshot).mockReset().mockResolvedValue({ fileName: 'snapshot-002' })
   vi.mocked(deleteSnapshot).mockReset().mockResolvedValue(undefined)
   vi.mocked(restoreSnapshot).mockReset().mockResolvedValue({ ok: true })
+  const backup = (over: Partial<BackupRow> = {}): BackupRow => ({
+    backupToken: 'bak-9000001-1', size: 1024 ** 3, os: 'debian-12', md5: '0'.repeat(32),
+    timestamp: 1700000000, ...over,
+  })
+  vi.mocked(getBackups).mockReset().mockResolvedValue({
+    backups: [backup(), backup({ backupToken: 'bak-9000001-2', size: 0.8 * 1024 ** 3, os: 'debian-11' })],
+  })
+  vi.mocked(copyBackupToSnapshot).mockReset().mockResolvedValue({ ok: true })
 })
 
 describe('SnapshotMenu', () => {
@@ -79,6 +90,49 @@ describe('SnapshotMenu', () => {
   it('加载失败显示错误文案', async () => {
     vi.mocked(getSnapshots).mockRejectedValueOnce(new Error('network'))
     const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('加载失败'))
+  })
+
+  it('备份标签按需加载：切换才拉取，渲染 token/时间/大小/系统', async () => {
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
+    expect(getBackups).not.toHaveBeenCalled()          // 打开弹窗不消耗备份列表请求
+    await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('bak-9000001-1'))
+    expect(getBackups).toHaveBeenCalledWith(1)
+    expect(w.text()).toContain('debian-12')
+    expect(w.text()).toContain('819.2 MB')
+    expect(w.text()).not.toContain('还没有快照')      // 快照区不渲染
+    expect(w.text()).toContain('转为快照')
+  })
+
+  it('备份标签下隐藏「新建」按钮', async () => {
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
+    expect(w.find('button.create').exists()).toBe(true)
+    await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('bak-9000001-1'))
+    expect(w.find('button.create').exists()).toBe(false)
+  })
+
+  it('转为快照走轻确认，成功后调 copyBackupToSnapshot 并刷新列表', async () => {
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
+    await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('bak-9000001-1'))
+    await w.findAll('button').find(b => b.text() === '转为快照')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('备份转为快照'))
+    expect(copyBackupToSnapshot).not.toHaveBeenCalled() // 先弹确认
+    await w.findAll('button').find(b => b.text() === '转为快照' && b.element.closest('.btns') !== null)!.trigger('click')
+    expect(copyBackupToSnapshot).toHaveBeenCalledWith(1, 'bak-9000001-1')
+    await vi.waitFor(() => expect(getBackups).toHaveBeenCalledTimes(2))  // 复制后刷新
+  })
+
+  it('备份加载失败显示错误与重试', async () => {
+    vi.mocked(getBackups).mockRejectedValueOnce(new Error('network'))
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
+    await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('加载失败'))
   })
 })

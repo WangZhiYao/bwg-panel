@@ -1,5 +1,5 @@
 from app.kiwivm.mapping import (
-    normalize_status, parse_size_kb, profile_from_info,
+    normalize_backup_list, normalize_snapshot_list, normalize_status, parse_size_kb, profile_from_info,
     sample_from_live, traffic_bytes,
 )
 
@@ -114,3 +114,56 @@ def test_mem_total_kb_real_plan_ram_is_raw_bytes():
     # 旧假设的带单位写法保持兼容
     assert sample_from_live({"plan_ram": "1.0 G"})["mem_total_kb"] == 1024 * 1024
     assert sample_from_live({})["mem_total_kb"] is None
+
+
+# ---------- 列表归一（backup/snapshot 的对象形态 → 数组，2026-12-15 线上实测） ----------
+
+def test_normalize_backup_list_dict_shape_real_api():
+    """backup/list 实测：backups 为「backupToken → 详情」对象。"""
+    data = {"error": 0, "backups": {
+        "8d7a60e7": {"size": 9794222080, "os": "debian-11-x86_64",
+                     "md5": "3f1ff5", "timestamp": 1796626625},
+        "df240b78": {"size": 9731123200, "os": "debian-11-x86_64",
+                     "md5": "3555338", "timestamp": 1795935364},
+    }}
+    out = normalize_backup_list(data)
+    assert [b["backupToken"] for b in out] == ["8d7a60e7", "df240b78"]  # 时间新→旧
+    assert out[0]["size"] == 9794222080
+    assert out[0]["os"] == "debian-11-x86_64"
+
+
+def test_normalize_backup_list_empty_and_array_shapes():
+    assert normalize_backup_list({}) == []
+    assert normalize_backup_list({"backups": []}) == []
+    assert normalize_backup_list({"backups": {}}) == []
+    out = normalize_backup_list({"backups": [{"backupToken": "t", "timestamp": 5}]})
+    assert out == [{"backupToken": "t", "timestamp": 5}]
+
+
+def test_normalize_snapshot_list_dict_shape_parses_timestamp_from_name():
+    """有条目时 snapshot/list 预期为「fileName → 详情」对象：fileName 即键，
+    详情不含 fileName/timestamp（时间戳内嵌文件名）。"""
+    data = {"error": 0, "snapshots": {
+        "snapshot-auto-1796626625.tar.gz": {
+            "os": "debian-11-x86_64", "description": "升级前", "size": 123,
+            "md5": "m", "sticky": 0, "purgesIn": 3,
+            "downloadLink": "http://x", "downloadLinkSSL": "https://x",
+        },
+    }}
+    out = normalize_snapshot_list(data)
+    assert len(out) == 1
+    assert out[0]["fileName"] == "snapshot-auto-1796626625.tar.gz"
+    assert out[0]["timestamp"] == 1796626625   # 从文件名解析
+    assert out[0]["purgesIn"] == 3
+    assert out[0]["sticky"] == 0
+    assert out[0]["description"] == "升级前"
+
+
+def test_normalize_snapshot_list_empty_and_array_shapes():
+    """空结果为 []（PHP 空关联数组同形）；兼容数组形态与文件名无时间戳。"""
+    assert normalize_snapshot_list({}) == []
+    assert normalize_snapshot_list({"snapshots": []}) == []
+    legacy = {"snapshots": [{"fileName": "snapshot-001", "timestamp": 5, "size": 1}]}
+    assert normalize_snapshot_list(legacy) == [{"fileName": "snapshot-001", "timestamp": 5, "size": 1}]
+    no_ts = {"snapshots": {"weird-name": {"size": 1}}}
+    assert "timestamp" not in normalize_snapshot_list(no_ts)[0]  # 文件名无时间戳 → 不造字段

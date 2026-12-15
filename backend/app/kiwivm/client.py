@@ -68,3 +68,11 @@ class KiwiVMClient:
 
     async def snapshot_restore(self, file_name: str) -> dict:
         return await self._call("snapshot/restore", fileName=file_name)
+
+    # ---------- 备份（规格 §3.6）：自动备份定期覆盖清除，复制为快照才可长期保留 ----------
+
+    async def backup_list(self) -> dict:
+        return await self._call("backup/list")
+
+    async def backup_copy_to_snapshot(self, backup_token: str) -> dict:
+        return await self._call("backup/copyToSnapshot", backupToken=backup_token)

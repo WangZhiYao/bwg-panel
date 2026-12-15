@@ -94,6 +94,7 @@ const OPS_ACTION_LABELS: Record<string, string> = {
   'snapshot.create': '创建快照',
   'snapshot.delete': '删除快照',
   'snapshot.restore': '恢复快照',
+  'backup.copyToSnapshot': '备份转快照',
 }
 
 export function opsActionLabel(a: string): string {

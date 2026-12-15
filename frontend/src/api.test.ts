@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getHistory, getServers, getSnapshots, login, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, updateServer } from './api'
+import { ApiError, copyBackupToSnapshot, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getBackups, getHistory, getServers, getSnapshots, login, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, updateServer } from './api'
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn().mockResolvedValue(
@@ -123,6 +123,19 @@ describe('M3 端点 URL 契约', () => {
     expect(fn.mock.calls[0][0]).toBe('/api/servers/7/snapshots/snap%2001/restore')
     expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string))
       .toEqual({ confirm_name: '东京机' })
+  })
+
+  it('getBackups GET 列表', async () => {
+    const fn = mockFetch(200, { backups: [] })
+    await getBackups(7)
+    expect(fn.mock.calls[0][0]).toBe('/api/servers/7/backups')
+  })
+
+  it('copyBackupToSnapshot POST 编码 token', async () => {
+    const fn = mockFetch(200, { ok: true })
+    await copyBackupToSnapshot(7, 'bak 01')
+    expect(fn.mock.calls[0][0]).toBe('/api/servers/7/backups/bak%2001/copy-to-snapshot')
+    expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST')
   })
 })
 
