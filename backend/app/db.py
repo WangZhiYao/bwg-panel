@@ -62,6 +62,9 @@ CREATE TABLE ops_log (
 # V2（M4 增量，2026-09-13）：告警确认位——用户已读后不再计入铃铛/横幅（状态机不受影响）
 SCHEMA_V2 = "ALTER TABLE alerts ADD COLUMN acknowledged INTEGER NOT NULL DEFAULT 0;"
 
+# V3（2026-12-15）：磁盘 I/O 节流标志——getLiveServiceInfo 的 is_disk_throttled（KVM）
+SCHEMA_V3 = "ALTER TABLE samples ADD COLUMN disk_throttled INTEGER;"
+
 
 class Database:
     """所有查询走进程内单连接 + 全局锁（本项目写入频率极低，足够）。"""
@@ -83,6 +86,8 @@ class Database:
                 version = 1
             if version < 2:
                 self._apply(2, SCHEMA_V2)
+            if version < 3:
+                self._apply(3, SCHEMA_V3)
 
     def _apply(self, version: int, script_body: str) -> None:
         script = f"BEGIN;\n{script_body}\nPRAGMA user_version={version};\nCOMMIT;"

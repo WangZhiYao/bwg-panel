@@ -164,6 +164,31 @@ async def test_sample_one_success_feeds_alerter(tmp_path):
     assert models.active_alert(state.db, server["id"], "traffic_critical")
 
 
+async def test_sample_one_passes_live_info_for_nullroute_check(tmp_path):
+    """采样成功后 alerter 拿到原始 live info：ip_nullroutes 非空即触发 DDoS 告警。"""
+    class _AttackedClient(_HotClient):
+        async def get_live_service_info(self):
+            info = await super().get_live_service_info()
+            info["ip_nullroutes"] = {
+                "192.0.2.42": {"nullroute_timestamp": 1765424400,
+                               "nullroute_duration_s": 600, "log": "dump"},
+            }
+            return info
+
+    class _AttackedFactory:
+        def for_server(self, server):
+            return _AttackedClient()
+
+    state = make_state(tmp_path)
+    server = models.create_server(state.db, name="A", veid="1", api_key="k")
+    state.clients = _AttackedFactory()
+
+    ok = await sample_one(state, server)
+    await asyncio.sleep(0)
+    assert ok is True
+    assert models.active_alert(state.db, server["id"], "ddos_nullroute")
+
+
 async def test_sample_one_failures_raise_collect_error(tmp_path):
     state = make_state(tmp_path)
     server = models.create_server(state.db, name="A", veid="1", api_key="k")

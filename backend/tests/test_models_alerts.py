@@ -73,6 +73,11 @@ def test_last_throttle_alert_only_counts_throttle(tmp_path):
     models.create_alert(db, server_id=s["id"], type_="cpu_throttle", message="y",
                         triggered_at="2026-09-12T02:00:00+00:00")
     assert models.last_throttle_alert(db, s["id"])["message"] == "y"
+    # disk_throttle 独立计数（V3）：不受 cpu_throttle 记录影响
+    assert models.last_throttle_alert(db, s["id"], "disk_throttle") is None
+    models.create_alert(db, server_id=s["id"], type_="disk_throttle", message="d",
+                        triggered_at="2026-09-12T03:00:00+00:00")
+    assert models.last_throttle_alert(db, s["id"], "disk_throttle")["message"] == "d"
 
 
 def test_ack_flow_and_active_filter_semantics(tmp_path):

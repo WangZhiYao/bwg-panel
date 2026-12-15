@@ -67,6 +67,8 @@ class MockKiwiVMClient:
             # 真实 API 返回 /proc/loadavg 风格复合串；未节流时 is_cpu_throttled 为空串
             "load_average": f"{0.1 + self._seed:.2f} {0.1 + self._seed:.2f} {0.05 + self._seed:.2f} 1/100 4242",
             "is_cpu_throttled": "",
+            "is_disk_throttled": "",
+            "ip_nullroutes": {},  # 无攻击；DDoS 告警演示走 _seed_mock_alerts 播种历史记录
             "ssh_port": 22,
         }
 

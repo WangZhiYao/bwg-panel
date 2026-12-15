@@ -5,6 +5,7 @@ export interface Sample {
   mem_available_kb: number | null; mem_total_kb: number | null
   swap_available_kb: number | null; swap_total_kb: number | null
   load_average: number | null; cpu_throttled: number | null
+  disk_throttled: number | null
 }
 
 export interface ServerSummary {
@@ -53,7 +54,7 @@ export interface BackupRow {
   timestamp: number | null
 }
 
-export type AlertType = 'offline' | 'traffic_warn' | 'traffic_critical' | 'disk_high' | 'mem_high' | 'cpu_throttle' | 'collect_error' | 'email_error'
+export type AlertType = 'offline' | 'traffic_warn' | 'traffic_critical' | 'disk_high' | 'mem_high' | 'cpu_throttle' | 'disk_throttle' | 'ddos_nullroute' | 'collect_error' | 'email_error'
 
 export interface AlertRow {
   id: number

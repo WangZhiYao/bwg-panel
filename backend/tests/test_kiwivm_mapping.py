@@ -35,7 +35,7 @@ def test_sample_from_live_full_kvm():
         "ve_used_disk_space_b": 10**10, "ve_disk_quota_gb": 20,
         "mem_available_kb": 300000, "plan_ram": "1.0 G",
         "swap_available_kb": 100000, "swap_total_kb": 262144,
-        "load_average": 0.42, "is_cpu_throttled": True,
+        "load_average": 0.42, "is_cpu_throttled": True, "is_disk_throttled": 1,
     }
     s = sample_from_live(info)
     assert s["status"] == "running"
@@ -43,6 +43,7 @@ def test_sample_from_live_full_kvm():
     assert s["disk_quota_b"] == 20 * 1024**3   # GB → 字节
     assert s["mem_total_kb"] == 1048576        # plan_ram 推导
     assert s["cpu_throttled"] == 1
+    assert s["disk_throttled"] == 1
 
 
 def test_profile_from_info():
@@ -70,6 +71,9 @@ def test_dirty_inputs_never_raise():
     assert profile_from_info({"data_next_reset": "soon"})["data_next_reset"] is None
     # cpu_throttled 字符串 "0" → 0
     assert sample_from_live({"is_cpu_throttled": "0"})["cpu_throttled"] == 0
+    # disk_throttled 字符串/缺失 → 0（真实 API 未节流时为空串）
+    assert sample_from_live({"is_disk_throttled": ""})["disk_throttled"] == 0
+    assert sample_from_live({})["disk_throttled"] == 0
     # load_average 字符串 → float
     assert sample_from_live({"load_average": "0.42"})["load_average"] == 0.42
     assert sample_from_live({"load_average": "?"})["load_average"] is None

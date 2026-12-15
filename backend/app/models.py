@@ -163,9 +163,9 @@ def unnotified_alerts(db) -> list[dict]:
     )
 
 
-def last_throttle_alert(db, server_id: int) -> dict | None:
+def last_throttle_alert(db, server_id: int, type_: str = "cpu_throttle") -> dict | None:
     return db.query_one(
-        "SELECT * FROM alerts WHERE server_id=? AND type='cpu_throttle' "
+        f"SELECT * FROM alerts WHERE server_id=? AND type='{type_}' "
         "ORDER BY triggered_at DESC LIMIT 1",
         (server_id,),
     )
@@ -177,7 +177,7 @@ SAMPLE_COLUMNS = (
     "data_counter", "disk_used_b", "disk_quota_b",
     "mem_available_kb", "mem_total_kb",
     "swap_available_kb", "swap_total_kb",
-    "load_average", "cpu_throttled",
+    "load_average", "cpu_throttled", "disk_throttled",
 )
 
 

@@ -37,6 +37,8 @@ TYPE_LABELS = {
     "disk_high": "磁盘空间告警",
     "mem_high": "内存告警",
     "cpu_throttle": "CPU 节流",
+    "disk_throttle": "磁盘 I/O 节流",
+    "ddos_nullroute": "DDoS 防护",
     "collect_error": "采集失败",
     "email_error": "邮件通道故障",
 }
@@ -70,8 +72,9 @@ def _human_bytes(n: float) -> str:
     return f"{n:.1f} TB"
 
 
-async def check_server(state, server: dict, sample: dict, *, now: float | None = None) -> None:
-    """采样成功后的检查：offline / traffic_* / disk_high / mem_high / cpu_throttle。"""
+async def check_server(state, server: dict, sample: dict, *,
+                       info: dict | None = None, now: float | None = None) -> None:
+    """采样成功后的检查：offline / traffic_* / disk_high / mem_high / *_throttle / ddos_nullroute。"""
     now = time.time() if now is None else now
     sid = server["id"]
     status = sample["status"]
@@ -106,7 +109,45 @@ async def check_server(state, server: dict, sample: dict, *, now: float | None =
     await _check_disk_mem(state, server, sample, now=now)
 
     if sample["cpu_throttled"]:
-        await _check_throttle(state, server, now=now)
+        await _check_throttle(state, server, "cpu_throttle",
+                               f"服务器 {server['name']} CPU 被节流（官方约 2 小时自动解除）",
+                               now=now)
+    if sample.get("disk_throttled"):
+        await _check_throttle(state, server, "disk_throttle",
+                               f"服务器 {server['name']} 磁盘 I/O 被节流（视持续负载 15–180 分钟自动解除）",
+                               now=now)
+
+    await _check_nullroutes(state, server, info)
+
+
+async def _check_nullroutes(state, server: dict, info: dict | None) -> None:
+    """ip_nullroutes 非空（IP 遭 (D)DoS 攻击被机房 nullroute）→ 触发；空/缺失 → 恢复。
+
+    触发即活动的状态告警（非一次性）：nullroute 结束、字段清空后走恢复邮件。
+    """
+    routes = info.get("ip_nullroutes") if info else None
+    act = models.active_alert(state.db, server["id"], "ddos_nullroute")
+    if isinstance(routes, dict) and routes:
+        if act is not None:
+            return  # 已在告警中：nullroute 详情每轮演化，不重复触发
+        ips = "、".join(str(ip) for ip in routes)
+        first = next(iter(routes.values()))
+        parts = [f"服务器 {server['name']} IP {ips} 遭 (D)DoS 攻击，已被机房 nullroute"]
+        if isinstance(first, dict):
+            try:
+                started = datetime.fromtimestamp(
+                    int(first.get("nullroute_timestamp")), tz=timezone.utc)
+                parts.append(f"攻击开始 {started.strftime('%Y-%m-%d %H:%M')} UTC")
+            except (TypeError, ValueError, OSError, OverflowError):
+                pass
+            duration = first.get("nullroute_duration_s")
+            if isinstance(duration, (int, float)) and duration > 0:
+                parts.append(f"nullroute 时长 {int(duration)} 秒")
+        detail = f"（{'，'.join(parts[1:])}）" if len(parts) > 1 else ""
+        await _trigger(state, server, "ddos_nullroute",
+                       f"{parts[0]}{detail}；攻击停止后自动解除")
+    elif act:
+        await _resolve(state, server, act)
 
 
 def _disk_probe(sample: dict) -> tuple[float, str] | None:
@@ -177,16 +218,14 @@ async def _check_traffic(state, server: dict, ratio: float, used: int, quota: in
             await _resolve(state, server, act)
 
 
-async def _check_throttle(state, server: dict, *, now: float) -> None:
+async def _check_throttle(state, server: dict, type_: str, message: str, *, now: float) -> None:
     """一次性告警：插入即解决；2 小时抑制窗口内不重复（now 为注入时钟，便于测试）。"""
-    last = models.last_throttle_alert(state.db, server["id"])
+    last = models.last_throttle_alert(state.db, server["id"], type_)
     if last is not None:
         age = now - datetime.fromisoformat(last["triggered_at"]).timestamp()
         if age < THROTTLE_SUPPRESS_SECONDS:
             return
-    await _trigger(state, server, "cpu_throttle",
-                   f"服务器 {server['name']} CPU 被节流（官方约 2 小时自动解除）",
-                   one_shot=True)
+    await _trigger(state, server, type_, message, one_shot=True)
 
 
 async def check_collect(state, server: dict, ok: bool) -> None:

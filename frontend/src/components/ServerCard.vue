@@ -155,7 +155,10 @@ async function runPower(action: PowerAction, confirmName?: string) {
       <div class="load-row">
         <span>负载</span>
         <b class="num">{{ latest?.load_average ?? '--' }}</b>
-        <span v-if="latest?.cpu_throttled" class="throttle"><Icon name="alert" :size="12" /> CPU 节流</span>
+        <div v-if="latest?.cpu_throttled || latest?.disk_throttled" class="throttles">
+          <span v-if="latest?.cpu_throttled" class="throttle"><Icon name="alert" :size="12" /> CPU 节流</span>
+          <span v-if="latest?.disk_throttled" class="throttle"><Icon name="alert" :size="12" /> 磁盘 I/O 节流</span>
+        </div>
       </div>
     </section>
 
@@ -241,8 +244,9 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
 .resources { padding: 16px 2px 2px; display: flex; flex-direction: column; gap: 10px; }
 .load-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--ink-2); }
 .load-row b { color: var(--ink); font-weight: 500; }
+.throttles { margin-left: auto; display: flex; gap: 6px; }
 .throttle {
-  margin-left: auto; color: var(--warn); font-weight: 550; font-size: 11px;
+  color: var(--warn); font-weight: 550; font-size: 11px;
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--warn-bg); padding: 2px 8px; border-radius: 999px;
 }

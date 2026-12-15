@@ -20,6 +20,7 @@ const server: ServerSummary = {
     data_counter: 337 * 1024 ** 3, disk_used_b: 18.2 * 1024 ** 3, disk_quota_b: 20 * 1024 ** 3,
     mem_available_kb: 612 * 1024, mem_total_kb: 1024 * 1024,
     swap_available_kb: 250_000, swap_total_kb: 262_144, load_average: 0.24, cpu_throttled: 0,
+    disk_throttled: 0,
   },
   stale: false,
 }
@@ -55,6 +56,18 @@ describe('ServerCard', () => {
     const hot = { ...server, traffic: { used: 850 * 1024 ** 3, quota: 1024 ** 4, next_reset: null } }
     const w = mount(ServerCard, { props: { server: hot, todayBytes: null } })
     expect(w.find('.card').classes()).toContain('warnring')
+  })
+
+  it('CPU 与磁盘 I/O 节流徽标可并存，未节流不渲染', () => {
+    const throttled = {
+      ...server,
+      latest: { ...server.latest!, cpu_throttled: 1, disk_throttled: 1 },
+    }
+    const w = mount(ServerCard, { props: { server: throttled, todayBytes: null } })
+    expect(w.findAll('.throttle').map(t => t.text())).toEqual(['CPU 节流', '磁盘 I/O 节流'])
+
+    const quiet = mount(ServerCard, { props: { server, todayBytes: null } })
+    expect(quiet.find('.throttle').exists()).toBe(false)
   })
 
   it('latest 为 null → 无数据徽章', () => {

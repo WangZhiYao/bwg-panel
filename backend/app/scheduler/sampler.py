@@ -50,5 +50,5 @@ async def sample_one(state, server: dict) -> bool:
     server = models.update_server(state.db, server["id"], profile=mapping.profile_from_info(info))
     state.last_sample_at = time.time()
     await alerter.check_collect(state, server, ok=True)
-    await alerter.check_server(state, server, sample)
+    await alerter.check_server(state, server, sample, info=info)
     return True

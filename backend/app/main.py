@@ -181,6 +181,14 @@ def _seed_mock_alerts(db, a_id: int, b_id: int) -> None:
     )
     models.resolve_alert(db, ce, iso(1.4))
     models.mark_notified(db, ce)
+    dd = models.create_alert(
+        db, server_id=b_id, type_="ddos_nullroute",
+        message="服务器 Mock-B IP 192.0.2.42 遭 (D)DoS 攻击，已被机房 nullroute"
+                "（攻击开始 2026-12-11 09:20 UTC，nullroute 时长 600 秒）；攻击停止后自动解除",
+        triggered_at=iso(3.6),
+    )
+    models.resolve_alert(db, dd, iso(3.5))
+    models.mark_notified(db, dd)
 
 
 def _seed_mock_ops(db, a_id: int, b_id: int) -> None:

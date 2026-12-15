@@ -196,6 +196,84 @@ async def test_cpu_throttle_retriggers_after_suppress_window(tmp_path):
     assert new["notified"] == 1
 
 
+async def test_disk_throttle_one_shot_and_suppress(tmp_path):
+    """磁盘 I/O 节流与 CPU 节流同机制：一次性 + 2 小时抑制，但类型独立计数。"""
+    state = make_state(tmp_path)
+    server = make_server(state)
+
+    await alerter.check_server(state, server, sample(throttled=0, disk_throttled=1), now=1000.0)
+    rows = [r for r in models.list_alerts(state.db) if r["type"] == "disk_throttle"]
+    assert len(rows) == 1
+    assert rows[0]["resolved_at"] is not None
+    assert rows[0]["notified"] == 1
+
+    # CPU 节流历史不影响磁盘抑制窗口；磁盘窗口内不重复
+    old_ts = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
+    models.create_alert(state.db, server_id=server["id"], type_="cpu_throttle",
+                        message="旧 CPU 节流", triggered_at=old_ts, resolved=True)
+    await alerter.check_server(state, server, sample(throttled=0, disk_throttled=1), now=1100.0)
+    assert len([r for r in models.list_alerts(state.db) if r["type"] == "disk_throttle"]) == 1
+
+
+async def test_cpu_and_disk_throttle_can_coexist(tmp_path):
+    state = make_state(tmp_path)
+    server = make_server(state)
+    await alerter.check_server(state, server, sample(throttled=1, disk_throttled=1), now=1000.0)
+    types = {r["type"] for r in models.list_alerts(state.db)
+             if r["type"] in ("cpu_throttle", "disk_throttle")}
+    assert types == {"cpu_throttle", "disk_throttle"}
+
+
+# ---------- ddos_nullroute ----------
+
+async def test_nullroute_triggers_and_resolves(tmp_path):
+    state = make_state(tmp_path)
+    server = make_server(state)
+    info = {"ip_nullroutes": {
+        "192.0.2.42": {"nullroute_timestamp": 1765424400,
+                       "nullroute_duration_s": 600,
+                       "log": "packet dump"},
+    }}
+
+    await alerter.check_server(state, server, sample(), info=info)
+    act = models.active_alert(state.db, server["id"], "ddos_nullroute")
+    assert act is not None
+    assert "192.0.2.42" in act["message"]
+    assert "600 秒" in act["message"]
+
+    # 仍在告警中：详情演化不重复触发
+    await alerter.check_server(state, server, sample(), info=info)
+    assert len([r for r in models.list_alerts(state.db)
+                if r["type"] == "ddos_nullroute"]) == 1
+
+    # 字段清空 → 恢复
+    await alerter.check_server(state, server, sample(), info={"ip_nullroutes": {}})
+    assert models.active_alert(state.db, server["id"], "ddos_nullroute") is None
+    rows = [r for r in models.list_alerts(state.db) if r["type"] == "ddos_nullroute"]
+    assert rows[0]["resolved_at"] is not None
+
+
+async def test_nullroute_dirty_details_do_not_break_message(tmp_path):
+    """时间戳/时长脏值时仍可触发，只是详情省略。"""
+    state = make_state(tmp_path)
+    server = make_server(state)
+    info = {"ip_nullroutes": {
+        "192.0.2.42": {"nullroute_timestamp": "soon", "nullroute_duration_s": None},
+    }}
+    await alerter.check_server(state, server, sample(), info=info)
+    act = models.active_alert(state.db, server["id"], "ddos_nullroute")
+    assert act is not None and "192.0.2.42" in act["message"]
+
+
+async def test_nullroute_absent_or_no_info_is_silent(tmp_path):
+    """info=None（历史调用方）/字段缺失：不触发也不误恢复（与空 dict 同路径，无活动告警时静默）。"""
+    state = make_state(tmp_path)
+    server = make_server(state)
+    await alerter.check_server(state, server, sample())
+    await alerter.check_server(state, server, sample(), info={})
+    assert models.active_alert(state.db, server["id"], "ddos_nullroute") is None
+
+
 # ---------- collect_error ----------
 
 async def test_collect_error_trigger_and_recover(tmp_path):

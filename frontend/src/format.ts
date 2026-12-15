@@ -77,6 +77,8 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
   disk_high: '磁盘空间告警',
   mem_high: '内存告警',
   cpu_throttle: 'CPU 节流',
+  disk_throttle: '磁盘 I/O 节流',
+  ddos_nullroute: 'DDoS 防护',
   collect_error: '采集失败',
   email_error: '邮件通道故障',
 }

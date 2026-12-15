@@ -72,6 +72,7 @@ def sample_from_live(info: dict) -> dict:
         "swap_total_kb": info.get("swap_total_kb"),
         "load_average": load_average,
         "cpu_throttled": 1 if str(info.get("is_cpu_throttled")).lower() in ("1", "true") else 0,
+        "disk_throttled": 1 if str(info.get("is_disk_throttled")).lower() in ("1", "true") else 0,
     }
 
 
