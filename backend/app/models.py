@@ -92,6 +92,20 @@ def log_op(db, *, server_id: int | None, action: str, result: Literal["ok", "err
     return lastrowid
 
 
+def list_ops(db, server_id: int | None = None, limit: int = 200) -> list[dict]:
+    """审计日志查询（规格 §9）：时间倒序，至多 limit 条；可按服务器过滤。"""
+    if server_id is not None:
+        return db.query(
+            "SELECT * FROM ops_log WHERE server_id=? "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (server_id, limit),
+        )
+    return db.query(
+        "SELECT * FROM ops_log ORDER BY created_at DESC, id DESC LIMIT ?",
+        (limit,),
+    )
+
+
 # ---------- alerts ----------
 
 def create_alert(db, *, server_id: int, type_: str, message: str,

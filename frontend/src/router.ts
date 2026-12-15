@@ -12,6 +12,7 @@ const router = createRouter({
     { path: '/', component: () => import('./views/DashboardView.vue') },
     { path: '/trends', component: () => import('./views/TrendsView.vue') },
     { path: '/alerts', component: () => import('./views/AlertsView.vue') },
+    { path: '/ops-log', component: () => import('./views/OpsLogView.vue') },
     { path: '/settings', component: () => import('./views/SettingsView.vue') },
   ],
 })
@@ -50,6 +51,7 @@ const viewLoaders: (() => Promise<unknown>)[] = [
   () => import('./views/DashboardView.vue'),
   () => import('./views/TrendsView.vue'),
   () => import('./views/AlertsView.vue'),
+  () => import('./views/OpsLogView.vue'),
   () => import('./views/SettingsView.vue'),
 ]
 

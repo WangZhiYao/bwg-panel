@@ -1,6 +1,7 @@
 """FastAPI 装配：lifespan（种子密码/mock 服务器/调度器/共享连接池）+ 路由 + 静态托管占位。"""
 
 import asyncio
+import json
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,7 +17,7 @@ from app import auth, models
 from app.db import Database
 from app.defaults import DEFAULTS
 from app.kiwivm.client import KiwiVMClient
-from app.routes import alerts_routes, auth_routes, meta_routes, power_routes, servers_routes, settings_routes, snapshots_routes
+from app.routes import alerts_routes, auth_routes, meta_routes, ops_routes, power_routes, servers_routes, settings_routes, snapshots_routes
 from app.state import AppState, ClientFactory
 from app.version import VERSION
 
@@ -86,6 +87,7 @@ def create_app(
                 a = models.create_server(db, name="Mock-A", veid="9000001", api_key="mock")
                 b = models.create_server(db, name="Mock-B", veid="9000002", api_key="mock")
                 _seed_mock_alerts(db, a["id"], b["id"])
+                _seed_mock_ops(db, a["id"], b["id"])
             if start_scheduler:
                 scheduler = _start_scheduler(state)
             yield
@@ -128,6 +130,7 @@ def create_app(
     app.include_router(meta_routes.router)
     app.include_router(auth_routes.router)
     app.include_router(alerts_routes.router)
+    app.include_router(ops_routes.router)
     app.include_router(servers_routes.router)
     app.include_router(power_routes.router)
     app.include_router(snapshots_routes.router)
@@ -177,6 +180,24 @@ def _seed_mock_alerts(db, a_id: int, b_id: int) -> None:
     )
     models.resolve_alert(db, ce, iso(1.4))
     models.mark_notified(db, ce)
+
+
+def _seed_mock_ops(db, a_id: int, b_id: int) -> None:
+    """mock 演示审计日志：3 条历史操作（含 1 条失败）。log_op 只记当前时刻，历史时刻直接写表。"""
+    from datetime import datetime, timedelta, timezone
+
+    def ts(days_ago: float) -> str:
+        return (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(timespec="seconds")
+
+    for server_id, action, result, detail, ago in (
+        (a_id, "power.restart", "ok", {"response": {}}, 2.1),
+        (b_id, "snapshot.create", "ok", {"fileName": "snapshot-mock-b-1.tar.gz"}, 1.3),
+        (b_id, "power.kill", "error", {"code": 70007, "message": "演示失败记录"}, 0.6),
+    ):
+        db.execute(
+            "INSERT INTO ops_log(server_id, action, detail, result, created_at) VALUES(?, ?, ?, ?, ?)",
+            (server_id, action, json.dumps(detail), result, ts(ago)),
+        )
 
 
 def _bootstrap_admin_password(state: AppState, admin_password: str | None) -> None:

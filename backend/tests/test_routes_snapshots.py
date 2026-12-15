@@ -9,12 +9,18 @@ def setup_function():
     kvmmock._reset()
 
 
+def _ops_rows(client):
+    """mock 模式会播种演示审计行；测试一律以「前后差量」断言本次操作写入了什么。"""
+    return client.app.state.state.db.query("SELECT * FROM ops_log ORDER BY id")
+
+
 def test_snapshots_require_auth(client):
     assert client.get("/api/servers/1/snapshots").status_code == 401
 
 
 def test_snapshot_create_list_delete_flow(mock_client):
     login(mock_client)
+    before = len(_ops_rows(mock_client))
     r = mock_client.post("/api/servers/1/snapshots", json={"description": "升级前"})
     assert r.status_code == 200
     file_name = r.json()["fileName"]
@@ -29,9 +35,8 @@ def test_snapshot_create_list_delete_flow(mock_client):
     assert d.status_code == 204
     assert mock_client.get("/api/servers/1/snapshots").json()["snapshots"] == []
 
-    ops = mock_client.app.state.state.db.query(
-        "SELECT action, result FROM ops_log ORDER BY id")
-    assert [(o["action"], o["result"]) for o in ops] == [
+    ops = _ops_rows(mock_client)
+    assert [(o["action"], o["result"]) for o in ops[before:]] == [
         ("snapshot.create", "ok"), ("snapshot.delete", "ok"),
     ]
 
@@ -57,23 +62,25 @@ def test_snapshot_restore_requires_confirm_name(mock_client):
 
 def test_snapshot_restore_wrong_confirm_name(mock_client):
     login(mock_client)
+    before = len(_ops_rows(mock_client))
     file_name = mock_client.post("/api/servers/1/snapshots", json={}).json()["fileName"]
     r = mock_client.post(f"/api/servers/1/snapshots/{file_name}/restore",
                          json={"confirm_name": "错误"})
     assert r.status_code == 400
-    # 被拦截的操作不写审计（只有 create 那一条）
-    ops = mock_client.app.state.state.db.query("SELECT action FROM ops_log")
-    assert [o["action"] for o in ops] == ["snapshot.create"]
+    # 被拦截的操作不写审计（本次新增的只有 create 那一条）
+    ops = _ops_rows(mock_client)
+    assert [o["action"] for o in ops[before:]] == ["snapshot.create"]
 
 
 def test_snapshot_delete_missing_502(mock_client):
     login(mock_client)
+    before = len(_ops_rows(mock_client))
     r = mock_client.delete("/api/servers/1/snapshots/ghost")
     assert r.status_code == 502
     assert r.json()["error"] == "kiwivm"
     assert r.json()["detail"] == 7                    # 原始错误码透传
-    ops = mock_client.app.state.state.db.query("SELECT * FROM ops_log")
-    assert len(ops) == 1 and ops[0]["result"] == "error"
+    ops = _ops_rows(mock_client)
+    assert len(ops) == before + 1 and ops[-1]["result"] == "error"
 
 
 def test_snapshots_server_not_found(mock_client):

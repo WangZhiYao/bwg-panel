@@ -57,6 +57,16 @@ export interface AlertRow {
   acknowledged: boolean
 }
 
+export interface OpsLogRow {
+  id: number
+  server_id: number | null
+  server_name: string | null
+  action: string
+  result: 'ok' | 'error'
+  detail: Record<string, unknown> | null
+  created_at: string
+}
+
 export interface PanelSettings {
   smtp_host: string
   smtp_port: number

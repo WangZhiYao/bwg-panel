@@ -84,3 +84,18 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
 export function alertTypeLabel(t: string): string {
   return ALERT_TYPE_LABELS[t] ?? t
 }
+
+// 操作审计日志的 action 标签；后端 action 命名为「域.动作」，新功能落地时同步补充
+const OPS_ACTION_LABELS: Record<string, string> = {
+  'power.start': '开机',
+  'power.stop': '关机',
+  'power.restart': '重启',
+  'power.kill': '强制断电',
+  'snapshot.create': '创建快照',
+  'snapshot.delete': '删除快照',
+  'snapshot.restore': '恢复快照',
+}
+
+export function opsActionLabel(a: string): string {
+  return OPS_ACTION_LABELS[a] ?? a
+}

@@ -44,6 +44,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <Icon name="bell" :size="15" /><span class="label">告警</span>
           <span v-if="activeCount > 0" class="badge num">{{ activeCount > 99 ? '99+' : activeCount }}</span>
         </router-link>
+        <router-link class="link" to="/ops-log" exact-active-class="active">
+          <Icon name="history" :size="14" /><span class="label">日志</span>
+        </router-link>
         <router-link class="link" to="/settings" exact-active-class="active">
           <Icon name="settings" :size="14" /><span class="label">设置</span>
         </router-link>

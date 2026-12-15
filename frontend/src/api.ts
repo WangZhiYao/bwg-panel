@@ -3,7 +3,7 @@ export class ApiError extends Error {
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
-import type { AlertRow, HistoryRange, HistoryResult, Meta, PanelSettings, PowerAction, ServerSummary, SettingsUpdate, Snapshot } from './types'
+import type { AlertRow, HistoryRange, HistoryResult, Meta, OpsLogRow, PanelSettings, PowerAction, ServerSummary, SettingsUpdate, Snapshot } from './types'
 
 const AUTH_CACHE_MS = 30_000
 let authedAt = 0
@@ -91,6 +91,10 @@ export async function getAlerts(active = false) {
 }
 export async function ackAlert(id: number) {
   return request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' })
+}
+export async function getOpsLog(serverId?: number) {
+  const q = serverId !== undefined ? `?server_id=${serverId}` : ''
+  return request<OpsLogRow[]>(`/api/ops-log${q}`)
 }
 export async function getSettings() { return request<PanelSettings>('/api/settings') }
 export async function putSettings(body: SettingsUpdate) {
