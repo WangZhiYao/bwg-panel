@@ -70,6 +70,28 @@ describe('ServerCard', () => {
     expect(quiet.find('.throttle').exists()).toBe(false)
   })
 
+  it('磁盘与内存进度条显示具体数值（字节/KB 单位各自换算）', () => {
+    const w = mount(ServerCard, { props: { server, todayBytes: null } })
+    const rows = w.findAll('.bar-row')
+    expect(rows[0].text()).toMatch(/^磁盘\s*91%/)      // 百分比紧跟标签、贴着进度条左端
+    expect(rows[0].text()).toContain('18.2 GB / 20 GB')      // 磁盘：字节
+    expect(rows[1].text()).toContain('412 MB / 1 GB')        // 内存：KB（1024-612=412）
+  })
+
+  it('数值缺失时只显示百分比与 --，数值列为空但仍占位（进度条等长）', () => {
+    const unknown = {
+      ...server,
+      latest: { ...server.latest!, disk_used_b: null, disk_quota_b: null,
+                mem_available_kb: null, mem_total_kb: null },
+    }
+    const w = mount(ServerCard, { props: { server: unknown, todayBytes: null } })
+    for (const row of w.findAll('.bar-row')) {
+      expect(row.text()).toContain('--')
+      expect(row.find('.detail').exists()).toBe(true)   // 定宽占位
+      expect(row.find('.detail').text()).toBe('')
+    }
+  })
+
   it('latest 为 null → 无数据徽章', () => {
     const w = mount(ServerCard, { props: { server: { ...server, latest: null }, todayBytes: null } })
     expect(w.text()).toContain('无数据')

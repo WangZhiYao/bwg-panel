@@ -151,7 +151,7 @@ async function runPower(action: PowerAction, confirmName?: string) {
 
     <section class="resources">
       <ResourceBar label="磁盘" :used="diskUsedB" :total="diskTotalB" color="var(--disk)" />
-      <ResourceBar label="内存" :used="memUsedKb" :total="latest?.mem_total_kb ?? null" color="var(--memory)" />
+      <ResourceBar label="内存" :used="memUsedKb" :total="latest?.mem_total_kb ?? null" color="var(--memory)" kb />
       <div class="load-row">
         <span>负载</span>
         <b class="num">{{ latest?.load_average ?? '--' }}</b>
