@@ -83,6 +83,11 @@ export async function restoreSnapshot(id: number, fileName: string, confirmName:
     method: 'POST', body: JSON.stringify({ confirm_name: confirmName }),
   })
 }
+export async function toggleSnapshotSticky(id: number, fileName: string, sticky: boolean) {
+  return request<{ ok: boolean }>(`/api/servers/${id}/snapshots/${encodeURIComponent(fileName)}/sticky`, {
+    method: 'POST', body: JSON.stringify({ sticky }),
+  })
+}
 export async function getBackups(id: number) {
   return request<{ backups: BackupRow[] }>(`/api/servers/${id}/backups`)
 }

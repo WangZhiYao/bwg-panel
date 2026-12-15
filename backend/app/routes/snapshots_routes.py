@@ -20,6 +20,10 @@ class SnapshotRestoreBody(BaseModel):
     confirm_name: str | None = None
 
 
+class SnapshotStickyBody(BaseModel):
+    sticky: bool
+
+
 def _server_or_404(state: AppState, server_id: int) -> dict:
     server = models.get_server(state.db, server_id)
     if not server:
@@ -102,4 +106,25 @@ async def restore_snapshot(server_id: int, file_name: str, body: SnapshotRestore
                                          "detail": e.code})
     models.log_op(state.db, server_id=server_id, action="snapshot.restore",
                   result="ok", detail={"fileName": file_name})
+    return {"ok": True}
+
+
+@router.post("/{server_id}/snapshots/{file_name}/sticky")
+async def toggle_snapshot_sticky(server_id: int, file_name: str, body: SnapshotStickyBody,
+                                 state: AppState = Depends(get_state)):
+    """设置/取消 sticky：sticky 快照永不被自动清理。非破坏性、可逆，无需强确认。"""
+    server = _server_or_404(state, server_id)
+    client = state.clients.for_server(server)
+    try:
+        data = await client.snapshot_toggle_sticky(file_name, body.sticky)
+    except KiwiVMError as e:
+        models.log_op(state.db, server_id=server_id, action="snapshot.toggleSticky",
+                      result="error", detail={"fileName": file_name, "sticky": body.sticky,
+                                              "code": e.code, "message": e.message})
+        raise HTTPException(502, detail={"error": "kiwivm",
+                                         "message": "KiwiVM 调用失败，请稍后重试",
+                                         "detail": e.code})
+    models.log_op(state.db, server_id=server_id, action="snapshot.toggleSticky",
+                  result="ok", detail={"fileName": file_name, "sticky": body.sticky,
+                                       "response": data})
     return {"ok": True}

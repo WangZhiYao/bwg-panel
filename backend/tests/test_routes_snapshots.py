@@ -72,6 +72,40 @@ def test_snapshot_restore_wrong_confirm_name(mock_client):
     assert [o["action"] for o in ops[before:]] == ["snapshot.create"]
 
 
+def test_snapshot_toggle_sticky_flow_and_audited(mock_client):
+    login(mock_client)
+    before = len(_ops_rows(mock_client))
+    file_name = mock_client.post("/api/servers/1/snapshots", json={}).json()["fileName"]
+
+    lst = mock_client.get("/api/servers/1/snapshots").json()["snapshots"]
+    assert lst[0]["sticky"] == 0 and lst[0]["purgesIn"] == 30   # 新快照默认会被清理
+
+    r = mock_client.post(f"/api/servers/1/snapshots/{file_name}/sticky", json={"sticky": True})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert mock_client.get("/api/servers/1/snapshots").json()["snapshots"][0]["sticky"] == 1
+
+    r2 = mock_client.post(f"/api/servers/1/snapshots/{file_name}/sticky", json={"sticky": False})
+    assert r2.status_code == 200
+    assert mock_client.get("/api/servers/1/snapshots").json()["snapshots"][0]["sticky"] == 0
+
+    ops = _ops_rows(mock_client)
+    assert [(o["action"], o["result"]) for o in ops[before:]] == [
+        ("snapshot.create", "ok"),
+        ("snapshot.toggleSticky", "ok"),
+        ("snapshot.toggleSticky", "ok"),
+    ]
+
+
+def test_snapshot_toggle_sticky_missing_502(mock_client):
+    login(mock_client)
+    before = len(_ops_rows(mock_client))
+    r = mock_client.post("/api/servers/1/snapshots/ghost/sticky", json={"sticky": True})
+    assert r.status_code == 502
+    assert r.json()["error"] == "kiwivm"
+    ops = _ops_rows(mock_client)
+    assert len(ops) == before + 1 and ops[-1]["result"] == "error"
+
+
 def test_snapshot_delete_missing_502(mock_client):
     login(mock_client)
     before = len(_ops_rows(mock_client))

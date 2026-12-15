@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import type { BackupRow, ServerSummary, Snapshot } from '../types'
-import { ApiError, copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot } from '../api'
+import { ApiError, copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot, toggleSnapshotSticky } from '../api'
 import { humanBytes, snapshotTime } from '../format'
 import ConfirmDialog from './ConfirmDialog.vue'
 import Icon from './Icon.vue'
@@ -101,6 +101,22 @@ async function doRestore(typed: string) {
   }
 }
 
+async function doToggleSticky(snap: Snapshot) {
+  if (busyFile.value) return
+  busyFile.value = snap.fileName
+  try {
+    await toggleSnapshotSticky(props.server.id, snap.fileName, !snap.sticky)
+    toast(snap.sticky
+      ? `已取消 ${snap.fileName} 的永久保留`
+      : `${snap.fileName} 已设为永久保留，不会被自动清理`)
+    await load()
+  } catch (e) {
+    toast(errMsg(e), 'danger')
+  } finally {
+    busyFile.value = ''
+  }
+}
+
 async function doCopy() {
   const b = askCopy.value
   if (!b || copying.value) return
@@ -166,12 +182,18 @@ async function doCopy() {
           class="snapshot-row" :class="{ busy: busyFile === snap.fileName }"
         >
           <div class="info">
-            <b class="num">{{ snap.fileName }}</b>
+            <b class="num">{{ snap.fileName }}<span v-if="snap.sticky" class="pin">永久保留</span></b>
             <span class="meta num">
               {{ snapshotTime(snap.timestamp) }} · {{ humanBytes(snap.size) }}<template v-if="snap.description"> · {{ snap.description }}</template>
+              <template v-if="!snap.sticky && snap.purgesIn != null"> · {{ snap.purgesIn }} 天后自动清理</template>
             </span>
           </div>
           <div class="ops">
+            <button
+              class="op" :disabled="busyFile === snap.fileName"
+              :title="snap.sticky ? '取消永久保留，恢复自动清理' : '设为永久保留，不会被自动清理'"
+              @click="doToggleSticky(snap)"
+            >{{ snap.sticky ? '取消保留' : '保留' }}</button>
             <button class="op" :disabled="busyFile === snap.fileName" @click="askRestore = snap">恢复</button>
             <button class="op del" :disabled="busyFile === snap.fileName" @click="askDelete = snap">删除</button>
           </div>
@@ -306,6 +328,11 @@ async function doCopy() {
 .info b {
   font-size: 12px; font-weight: 500; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pin {
+  margin-left: 8px; padding: 1px 8px; border-radius: 999px;
+  background: var(--warn-bg); color: var(--warn);
+  font-size: 10px; font-weight: 550; vertical-align: 1px;
 }
 .meta {
   font-size: 11px; color: var(--ink-2);

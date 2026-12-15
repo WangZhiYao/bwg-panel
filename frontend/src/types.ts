@@ -41,6 +41,8 @@ export interface Snapshot {
   status: string | null
   description: string | null
   size: number | null
+  sticky?: number | boolean | null  // 1/true = 永不被自动清理
+  purgesIn?: number | null          // 距自动清理天数（非 sticky）
 }
 
 export interface BackupRow {

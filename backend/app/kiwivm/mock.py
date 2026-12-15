@@ -125,6 +125,14 @@ class MockKiwiVMClient:
             raise KiwiVMError(7, "snapshot not found")
         return {}
 
+    async def snapshot_toggle_sticky(self, file_name: str, sticky: bool) -> dict:
+        snap = next((s for s in _SNAPSHOTS.get(self.veid, [])
+                     if s["fileName"] == file_name), None)
+        if snap is None:
+            raise KiwiVMError(7, "snapshot not found")
+        snap["sticky"] = 1 if sticky else 0
+        return {}
+
     # ---------- 备份（与 KiwiVMClient 同构） ----------
 
     async def backup_list(self) -> dict:

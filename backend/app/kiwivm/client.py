@@ -69,6 +69,11 @@ class KiwiVMClient:
     async def snapshot_restore(self, file_name: str) -> dict:
         return await self._call("snapshot/restore", fileName=file_name)
 
+    async def snapshot_toggle_sticky(self, file_name: str, sticky: bool) -> dict:
+        """sticky 快照永不被自动清理（规格 §3.5）。"""
+        return await self._call("snapshot/toggleSticky", fileName=file_name,
+                                sticky=1 if sticky else 0)
+
     # ---------- 备份（规格 §3.6）：自动备份定期覆盖清除，复制为快照才可长期保留 ----------
 
     async def backup_list(self) -> dict:

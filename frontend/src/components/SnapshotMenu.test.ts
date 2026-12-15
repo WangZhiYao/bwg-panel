@@ -11,9 +11,10 @@ vi.mock('../api', () => ({
   restoreSnapshot: vi.fn(),
   getBackups: vi.fn(),
   copyBackupToSnapshot: vi.fn(),
+  toggleSnapshotSticky: vi.fn(),
 }))
 
-import { copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot } from '../api'
+import { copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot, toggleSnapshotSticky } from '../api'
 import type { BackupRow } from '../types'
 
 const server = { id: 1, name: 'Mock-A' } as unknown as ServerSummary
@@ -40,6 +41,7 @@ beforeEach(() => {
     backups: [backup(), backup({ backupToken: 'bak-9000001-2', size: 0.8 * 1024 ** 3, os: 'debian-11' })],
   })
   vi.mocked(copyBackupToSnapshot).mockReset().mockResolvedValue({ ok: true })
+  vi.mocked(toggleSnapshotSticky).mockReset().mockResolvedValue({ ok: true })
 })
 
 describe('SnapshotMenu', () => {
@@ -134,6 +136,56 @@ describe('SnapshotMenu', () => {
     await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
     await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('加载失败'))
+  })
+
+  it('快照行展示清理倒计时与保留按钮，无倒计时不渲染', async () => {
+    vi.mocked(getSnapshots).mockResolvedValueOnce({
+      snapshots: [
+        { fileName: 'snapshot-001', timestamp: 1700000000, status: 'complete',
+          description: '', size: 1024 ** 3, sticky: 0, purgesIn: 12 },
+        { fileName: 'snapshot-002', timestamp: 1700000000, status: 'complete',
+          description: '', size: 1024 ** 3 },
+      ],
+    })
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('12 天后自动清理'))
+    expect(w.findAll('button').some(b => b.text() === '保留')).toBe(true)
+    expect(w.text()).not.toContain('永久保留')   // 非 sticky 无徽标
+  })
+
+  it('sticky 快照显示永久保留徽标，按钮变为取消保留', async () => {
+    vi.mocked(getSnapshots).mockResolvedValueOnce({
+      snapshots: [{
+        fileName: 'snapshot-001', timestamp: 1700000000, status: 'complete',
+        description: '', size: 1024 ** 3, sticky: 1,
+      }],
+    })
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('永久保留'))
+    expect(w.text()).not.toContain('天后自动清理')
+    expect(w.findAll('button').some(b => b.text() === '取消保留')).toBe(true)
+    expect(w.findAll('button').some(b => b.text() === '保留')).toBe(false)
+  })
+
+  it('点击保留调 toggleSnapshotSticky 并刷新列表', async () => {
+    vi.mocked(getSnapshots)
+      .mockResolvedValueOnce({
+        snapshots: [{
+          fileName: 'snapshot-001', timestamp: 1700000000, status: 'complete',
+          description: '', size: 1024 ** 3, sticky: 0, purgesIn: 12,
+        }],
+      })
+      .mockResolvedValueOnce({
+        snapshots: [{
+          fileName: 'snapshot-001', timestamp: 1700000000, status: 'complete',
+          description: '', size: 1024 ** 3, sticky: 1,
+        }],
+      })
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('12 天后自动清理'))
+    await w.findAll('button').find(b => b.text() === '保留')!.trigger('click')
+    expect(toggleSnapshotSticky).toHaveBeenCalledWith(1, 'snapshot-001', true)
+    await vi.waitFor(() => expect(w.text()).toContain('永久保留'))
   })
 })
 
