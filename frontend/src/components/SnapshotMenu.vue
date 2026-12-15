@@ -48,8 +48,8 @@ async function loadBackups() {
   backupsError.value = ''
   try {
     backups.value = (await getBackups(props.server.id)).backups
-  } catch {
-    backupsError.value = '加载失败'
+  } catch (e) {
+    backupsError.value = e instanceof ApiError ? e.message : '加载失败'
   }
 }
 
@@ -123,7 +123,8 @@ async function doCopy() {
   copying.value = true
   try {
     await copyBackupToSnapshot(props.server.id, b.backupToken)
-    toast('已复制为快照，可在快照列表恢复')
+    // copyToSnapshot 是 KiwiVM 侧异步任务：复制期间该服务器的 API 会短暂锁定（788888）
+    toast('复制任务已提交；KiwiVM 复制完成前该服务器接口会短暂锁定，稍后刷新查看新快照')
     askCopy.value = null
     await Promise.all([
       loadBackups(),

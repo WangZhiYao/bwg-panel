@@ -123,7 +123,7 @@ async def test_snapshot_create_sends_description():
     assert seen["description"] == "before-upgrade"
 
 
-async def test_snapshot_delete_and_restore_send_file_name():
+async def test_snapshot_delete_restore_sticky_send_snapshot_param():
     urls = []
 
     def handler(request):
@@ -133,11 +133,17 @@ async def test_snapshot_delete_and_restore_send_file_name():
     c = client_with(handler)
     await c.snapshot_delete("snapshot-001")
     await c.snapshot_restore("snapshot-001")
+    await c.snapshot_toggle_sticky("snapshot-001", True)
     await c.aclose()
     assert urls[0][0] == "/v1/snapshot/delete"
-    assert urls[0][1]["fileName"] == "snapshot-001"
+    # 参数名为 snapshot（线上实测：fileName= → 731101 "Name of snapshot is required"）
+    assert urls[0][1]["snapshot"] == "snapshot-001"
+    assert "fileName" not in urls[0][1]
     assert urls[1][0] == "/v1/snapshot/restore"
-    assert urls[1][1]["fileName"] == "snapshot-001"
+    assert urls[1][1]["snapshot"] == "snapshot-001"
+    assert urls[2][0] == "/v1/snapshot/toggleSticky"
+    assert urls[2][1] == {"veid": "1234567", "api_key": "private-xyz",
+                          "snapshot": "snapshot-001", "sticky": "1"}
 
 
 async def test_snapshot_list_returns_body():

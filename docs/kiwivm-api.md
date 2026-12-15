@@ -67,7 +67,7 @@
 | 调用 | 参数 | 说明 |
 |---|---|---|
 | `snapshot/create` | `description`（可选） | 创建快照。返回 `notificationEmail`（任务完成后通知的邮箱） |
-| `snapshot/list` | 无 | 返回 `snapshots`：**空结果为 `[]`；有条目时为「fileName → 详情」对象**（fileName 即键）。详情含 `os`、`description`、`size`、`md5`、`sticky`、`purgesIn`、`downloadLink`、`downloadLinkSSL`，**不含 fileName/timestamp**——创建时间戳内嵌于文件名（如 `snapshot-auto-1796626625.tar.gz`） |
+| `snapshot/list` | 无 | 返回 `snapshots`：**空结果为 `[]`；有条目时为「fileName → 详情」对象**（fileName 即键）。详情含 `os`、`description`、`size`、`md5`、`sticky`、`purgesIn`、`uncompressed`、`downloadLink`、`downloadLinkSSL`，**不含 fileName/timestamp**——创建时间戳内嵌于文件名（如 `snapshot-auto-1796626625.tar.gz`）。数据怪癖（线上实测）：`description` 为 **base64** 编码、`size` 为**字符串**、`purgesIn` 单位为**秒** |
 | `snapshot/delete` | `snapshot` | 按 `fileName` 删除快照（文件名可由 `snapshot/list` 获取） |
 | `snapshot/restore` | `snapshot` | 按 `fileName` 恢复快照（**会覆盖 VPS 上的全部数据**） |
 | `snapshot/toggleSticky` | `snapshot`, `sticky` | 设置/取消 sticky 属性（sticky 快照永不清除）。`sticky=1` 设置，`sticky=0` 取消 |
@@ -239,3 +239,15 @@ curl -s "https://api.64clouds.com/v1/restart" \
      -d "veid=YOUR_VEID" \
      -d "api_key=YOUR_API_KEY"
 ```
+
+## 6. 实测错误码（2026-12-15 线上验证）
+
+| 错误码 | 含义 | 说明 |
+|---|---|---|
+| `788888` | 任务进行中，VE 被锁定 | 用户发起的异步任务（快照复制/创建、机房迁移、重装等）执行期间，该 VE 的**所有** API 调用返回此错误，任务完成后自动恢复。原文：*"A user-initiated maintenance task is currently in progress, and KiwiVM will remain locked until the task is fully completed."* |
+| `731101` | `Name of snapshot is required` | snapshot/delete 缺 `snapshot` 参数（参数名错误即触发，勿用 `fileName`） |
+| `731102` | `Failed to delete snapshot` | 快照不存在等删除失败 |
+| `732101` / `732104` | 同上两态 | snapshot/toggleSticky 的参数缺失 / 操作失败 |
+| `7` | 未找到 | mock 客户端模拟"文件不存在"用 |
+
+> 注意：`snapshot/delete`、`snapshot/restore`、`snapshot/toggleSticky` 的文件名参数名为 **`snapshot`**（本表 731101 即误传 `fileName` 的实测证据）。

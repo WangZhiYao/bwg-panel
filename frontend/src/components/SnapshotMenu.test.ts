@@ -4,7 +4,10 @@ import SnapshotMenu from './SnapshotMenu.vue'
 import type { ServerSummary } from '../types'
 
 vi.mock('../api', () => ({
-  ApiError: class extends Error { code = 'x' },
+  ApiError: class extends Error {
+    code: string
+    constructor(code: string, message: string) { super(message); this.code = code }
+  },
   getSnapshots: vi.fn(),
   createSnapshot: vi.fn(),
   deleteSnapshot: vi.fn(),
@@ -15,7 +18,9 @@ vi.mock('../api', () => ({
 }))
 
 import { copyBackupToSnapshot, createSnapshot, deleteSnapshot, getBackups, getSnapshots, restoreSnapshot, toggleSnapshotSticky } from '../api'
+import { ApiError } from '../api'
 import type { BackupRow } from '../types'
+import { toasts } from '../toast'
 
 const server = { id: 1, name: 'Mock-A' } as unknown as ServerSummary
 
@@ -128,6 +133,7 @@ describe('SnapshotMenu', () => {
     await w.findAll('button').find(b => b.text() === '转为快照' && b.element.closest('.btns') !== null)!.trigger('click')
     expect(copyBackupToSnapshot).toHaveBeenCalledWith(1, 'bak-9000001-1')
     await vi.waitFor(() => expect(getBackups).toHaveBeenCalledTimes(2))  // 复制后刷新
+    expect(toasts.some(t => t.text.includes('复制任务已提交'))).toBe(true)  // toast 提示锁定现象
   })
 
   it('备份加载失败显示错误与重试', async () => {
@@ -136,6 +142,15 @@ describe('SnapshotMenu', () => {
     await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
     await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('加载失败'))
+  })
+
+  it('备份加载失败透传 KiwiVM 消息（如任务锁定）', async () => {
+    vi.mocked(getBackups).mockRejectedValueOnce(
+      new ApiError('kiwivm', 'KiwiVM 正在执行后台任务（如快照复制/创建、迁移），期间该服务器的 API 调用被锁定'))
+    const w = mountMenu()
+    await vi.waitFor(() => expect(w.text()).toContain('snapshot-001'))
+    await w.findAll('button').find(b => b.text() === '备份')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('正在执行后台任务'))
   })
 
   it('快照行展示清理倒计时与保留按钮，无倒计时不渲染', async () => {

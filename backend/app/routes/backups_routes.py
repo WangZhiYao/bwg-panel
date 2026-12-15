@@ -6,6 +6,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.errors import kiwivm_http_error
 from app import models
 from app.kiwivm import mapping
 from app.kiwivm.client import KiwiVMError
@@ -29,9 +30,7 @@ async def list_backups(server_id: int, state: AppState = Depends(get_state)):
     try:
         data = await client.backup_list()
     except KiwiVMError as e:
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     return {"backups": mapping.normalize_backup_list(data)}
 
 
@@ -46,9 +45,7 @@ async def copy_backup_to_snapshot(server_id: int, backup_token: str,
         models.log_op(state.db, server_id=server_id, action="backup.copyToSnapshot",
                       result="error", detail={"backupToken": backup_token,
                                               "code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action="backup.copyToSnapshot",
                   result="ok", detail={"backupToken": backup_token, "response": data})
     return {"ok": True}

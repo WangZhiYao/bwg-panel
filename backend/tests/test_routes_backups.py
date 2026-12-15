@@ -75,6 +75,30 @@ def test_copy_to_snapshot_server_not_found(client):
     assert r.status_code == 404
 
 
+def test_backup_list_task_in_progress_gets_friendly_502(mock_client):
+    """788888：KiwiVM 后台任务锁定期间，502 消息要说明原因而非泛泛「请稍后重试」。"""
+    from app.errors import TASK_IN_PROGRESS
+    from app.kiwivm.client import KiwiVMError
+
+    class _Locked:
+        async def backup_list(self):
+            raise KiwiVMError(TASK_IN_PROGRESS,
+                              "A user-initiated maintenance task is currently in progress")
+
+    class _LockedFactory:
+        def for_server(self, server):
+            return _Locked()
+
+    login(mock_client)
+    mock_client.app.state.state.clients = _LockedFactory()
+    r = mock_client.get("/api/servers/1/backups")
+    assert r.status_code == 502
+    body = r.json()
+    assert body["error"] == "kiwivm"
+    assert body["detail"] == TASK_IN_PROGRESS
+    assert "后台任务" in body["message"]
+
+
 def test_mock_backup_state_isolated_between_tests(mock_client):
     """conftest 的 _reset 清空备份状态：本测试不应看到上个测试复制的快照。"""
     login(mock_client)

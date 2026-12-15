@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import models
+from app.errors import kiwivm_http_error
 from app.kiwivm import mapping
 from app.kiwivm.client import KiwiVMError
 from app.state import AppState, get_state, require_auth
@@ -46,9 +47,7 @@ async def list_snapshots(server_id: int, state: AppState = Depends(get_state)):
     try:
         data = await client.snapshot_list()
     except KiwiVMError as e:
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     return {"snapshots": mapping.normalize_snapshot_list(data)}
 
 
@@ -62,9 +61,7 @@ async def create_snapshot(server_id: int, body: SnapshotCreateBody,
     except KiwiVMError as e:
         models.log_op(state.db, server_id=server_id, action="snapshot.create",
                       result="error", detail={"code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action="snapshot.create",
                   result="ok", detail={"fileName": data.get("fileName")})
     return data
@@ -81,9 +78,7 @@ async def delete_snapshot(server_id: int, file_name: str,
         models.log_op(state.db, server_id=server_id, action="snapshot.delete",
                       result="error", detail={"fileName": file_name,
                                               "code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action="snapshot.delete",
                   result="ok", detail={"fileName": file_name})
     return None
@@ -101,9 +96,7 @@ async def restore_snapshot(server_id: int, file_name: str, body: SnapshotRestore
         models.log_op(state.db, server_id=server_id, action="snapshot.restore",
                       result="error", detail={"fileName": file_name,
                                               "code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action="snapshot.restore",
                   result="ok", detail={"fileName": file_name})
     return {"ok": True}
@@ -121,9 +114,7 @@ async def toggle_snapshot_sticky(server_id: int, file_name: str, body: SnapshotS
         models.log_op(state.db, server_id=server_id, action="snapshot.toggleSticky",
                       result="error", detail={"fileName": file_name, "sticky": body.sticky,
                                               "code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action="snapshot.toggleSticky",
                   result="ok", detail={"fileName": file_name, "sticky": body.sticky,
                                        "response": data})

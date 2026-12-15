@@ -64,14 +64,15 @@ class KiwiVMClient:
         return await self._call("snapshot/create", description=description)
 
     async def snapshot_delete(self, file_name: str) -> dict:
-        return await self._call("snapshot/delete", fileName=file_name)
+        # 参数名为 snapshot（官方文档 §3.5；线上实测 fileName= 返回 731101 参数缺失）
+        return await self._call("snapshot/delete", snapshot=file_name)
 
     async def snapshot_restore(self, file_name: str) -> dict:
-        return await self._call("snapshot/restore", fileName=file_name)
+        return await self._call("snapshot/restore", snapshot=file_name)
 
     async def snapshot_toggle_sticky(self, file_name: str, sticky: bool) -> dict:
         """sticky 快照永不被自动清理（规格 §3.5）。"""
-        return await self._call("snapshot/toggleSticky", fileName=file_name,
+        return await self._call("snapshot/toggleSticky", snapshot=file_name,
                                 sticky=1 if sticky else 0)
 
     # ---------- 备份（规格 §3.6）：自动备份定期覆盖清除，复制为快照才可长期保留 ----------

@@ -1,5 +1,6 @@
 from app.kiwivm.mapping import (
-    normalize_backup_list, normalize_snapshot_list, normalize_status, parse_size_kb, profile_from_info,
+    clean_snapshot_item, normalize_backup_list, normalize_snapshot_list,
+    normalize_status, parse_size_kb, profile_from_info,
     sample_from_live, traffic_bytes,
 )
 
@@ -171,3 +172,42 @@ def test_normalize_snapshot_list_empty_and_array_shapes():
     assert normalize_snapshot_list(legacy) == [{"fileName": "snapshot-001", "timestamp": 5, "size": 1}]
     no_ts = {"snapshots": {"weird-name": {"size": 1}}}
     assert "timestamp" not in normalize_snapshot_list(no_ts)[0]  # 文件名无时间戳 → 不造字段
+
+
+# ---------- 条目清洗（2026-12-15 线上实测的真实数据形态） ----------
+
+def test_clean_snapshot_item_decodes_base64_description():
+    """线上实测：快照描述为 base64（备份复制出的快照）。"""
+    item = {
+        "fileName": "snapshot-1889643-1797230046.tar.gz",
+        "description": "SW1wb3J0ZWQgZnJvbSBCYWNrdXAgVmF1bHQuIENyZWF0ZWQgb24gMjAyNi0xMi0xMy4=",
+        "size": "1701877760", "sticky": False, "purgesIn": 2513693,
+    }
+    out = clean_snapshot_item(item)
+    assert out["description"] == "Imported from Backup Vault. Created on 2026-12-13."
+    assert out["size"] == 1701877760            # 字符串数字 → int
+    assert out["purgesIn"] == 29                 # 秒 → 天（2513693/86400）
+    assert out["sticky"] is False
+
+
+def test_clean_snapshot_item_keeps_plain_description_and_small_purges():
+    item = {"description": "升级前", "size": 1024, "purgesIn": 30}
+    out = clean_snapshot_item(item)
+    assert out["description"] == "升级前"        # 非 base64 原样保留
+    assert out["size"] == 1024
+    assert out["purgesIn"] == 30                 # ≤365 按已是天数处理
+
+
+def test_clean_snapshot_item_dirty_values():
+    assert clean_snapshot_item({"description": ""})["description"] is None
+    assert clean_snapshot_item({"size": "n/a"})["size"] is None
+    assert "purgesIn" not in clean_snapshot_item({"purgesIn": 0})
+    assert "purgesIn" not in clean_snapshot_item({})
+
+
+def test_normalize_backup_list_coerces_string_size_and_ts():
+    data = {"backups": {"tok": {"size": "9794222080", "os": "d", "md5": "m",
+                                "timestamp": "1796626625"}}}
+    out = normalize_backup_list(data)
+    assert out[0]["size"] == 9794222080
+    assert out[0]["timestamp"] == 1796626625

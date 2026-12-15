@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app import models
+from app.errors import kiwivm_http_error
 from app.kiwivm.client import KiwiVMError
 from app.routes.servers_routes import public_server
 from app.scheduler.sampler import sample_one
@@ -46,9 +47,7 @@ async def power_server(server_id: int, body: PowerBody,
     except KiwiVMError as e:
         models.log_op(state.db, server_id=server_id, action=f"power.{body.action}",
                       result="error", detail={"code": e.code, "message": e.message})
-        raise HTTPException(502, detail={"error": "kiwivm",
-                                         "message": "KiwiVM 调用失败，请稍后重试",
-                                         "detail": e.code})
+        raise kiwivm_http_error(e)
     models.log_op(state.db, server_id=server_id, action=f"power.{body.action}",
                   result="ok", detail={"response": data})
     # 操作成功后立即采一次样让状态尽快反映（失败容忍：调度器下轮兜底）。

@@ -1,5 +1,6 @@
 """KiwiVM 响应 → 我们的库表/DTO 字段映射与单位换算。"""
 
+import base64
 import json
 import re
 from datetime import datetime, timezone
@@ -109,6 +110,11 @@ def normalize_backup_list(data: dict) -> list[dict]:
                  for k, v in raw.items()]
     else:
         items = [dict(v) for v in raw if isinstance(v, dict)]
+    for b in items:
+        if "size" in b:
+            b["size"] = _to_int(b.get("size"))
+        if "timestamp" in b:
+            b["timestamp"] = _to_int(b.get("timestamp"))
     items.sort(key=lambda b: int(b.get("timestamp") or 0), reverse=True)
     return items
 
@@ -133,4 +139,47 @@ def normalize_snapshot_list(data: dict) -> list[dict]:
             m = re.search(r"(\d{10})", str(item.get("fileName") or ""))
             if m:
                 item["timestamp"] = int(m.group(1))
-    return items
+    return [clean_snapshot_item(item) for item in items]
+
+
+def _to_int(value) -> int | None:
+    """KiwiVM 偶发把数字序列化成字符串（线上实测 size: "1701877760"）。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _decode_description(value):
+    """KiwiVM 的描述字段实为 base64（线上实测：快照描述是
+    "SW1wb3J0ZWQgZnJvbSBCYWNrdXAgVmF1bHQu..." → "Imported from Backup Vault..."）。
+    仅当严格 base64 且解码为可打印文本时替换，普通描述原样返回。"""
+    if not isinstance(value, str) or not value or len(value) % 4 or not re.fullmatch(
+            r"[A-Za-z0-9+/]+={0,2}", value):
+        return value
+    try:
+        text = base64.b64decode(value, validate=True).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return value
+    return text if all(ch.isprintable() for ch in text) else value
+
+
+def clean_snapshot_item(item: dict) -> dict:
+    """归一后的条目清洗：size 转数字、描述 base64 解码、purgesIn 换算为天。
+
+    purgesIn 线上实测为秒（2513693 ≈ 29 天）；>365 视为秒并换算，
+    ≤365 按已是天数处理（兼容），0/负值清除。
+    """
+    out = dict(item)
+    if "size" in out:
+        out["size"] = _to_int(out.get("size"))
+    if "description" in out:
+        out["description"] = _decode_description(out.get("description")) or None
+    purges = _to_int(out.get("purgesIn"))
+    if purges is None or purges <= 0:
+        out.pop("purgesIn", None)
+    else:
+        out["purgesIn"] = round(purges / 86400) if purges > 365 else purges
+    return out
