@@ -107,7 +107,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <section v-else class="panel">
         <ul class="list">
           <li v-for="r in rows" :key="r.id" class="row" :data-result="r.result">
-            <span class="tag" :data-result="r.result">{{ opsActionLabel(r.action) }}</span>
+            <span class="tag-col">
+              <span class="tag" :data-result="r.result" :title="opsActionLabel(r.action)">{{ opsActionLabel(r.action) }}</span>
+            </span>
             <div class="body">
               <p class="msg">{{ summary(r) }}</p>
               <p class="meta num">{{ r.server_name ?? '全局' }} · {{ formatTs(r.created_at) }}</p>
@@ -142,18 +144,20 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
 .panel { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); overflow: hidden; }
 .list { list-style: none; margin: 0; padding: 0; }
 .row {
-  display: flex; gap: 12px; align-items: flex-start;
+  display: flex; gap: 12px; align-items: center;   /* 标签/结果与两行正文垂直居中 */
   padding: 14px 22px; border-top: 1px solid var(--border);
 }
 .row:first-child { border-top: 0; }
 .tag {
-  flex: none; margin-top: 1px; font-size: 10.5px; font-weight: 600;
+  display: inline-block; font-size: 10.5px; font-weight: 600;
   padding: 3px 9px; border-radius: 999px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   background: var(--surface-2); color: var(--ink-3); white-space: nowrap;
 }
+.tag-col { flex: none; width: 88px; display: flex; }  /* 固定标签列：胶囊自然宽度，正文对齐 */
 .tag[data-result='error'] { background: var(--danger-bg); color: var(--danger); }
 .result {
-  flex: none; margin-top: 2px; font-size: 11px; font-weight: 500;
+  flex: none; font-size: 11px; font-weight: 500;
   color: var(--ok);
 }
 .result[data-result='error'] { color: var(--danger); }

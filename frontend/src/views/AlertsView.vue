@@ -95,7 +95,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <h2 class="sec-title">未解决（{{ active.length }}）</h2>
           <ul class="list">
             <li v-for="a in active" :key="a.id" class="row" :class="{ acked: a.acknowledged }" :data-level="level(a.type)">
-              <span class="tag" :data-level="level(a.type)">{{ alertTypeLabel(a.type) }}</span>
+              <span class="tag-col">
+                <span class="tag" :data-level="level(a.type)" :title="alertTypeLabel(a.type)">{{ alertTypeLabel(a.type) }}</span>
+              </span>
               <div class="body">
                 <p class="msg">{{ a.message }}</p>
                 <p class="meta num">{{ a.server_name }} · {{ formatTs(a.triggered_at) }} · {{ a.notified ? '已推送' : '未推送' }}</p>
@@ -109,7 +111,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <h2 class="sec-title" :class="{ 'history-title': active.length > 0 }">历史</h2>
           <ul class="list">
             <li v-for="a in history" :key="a.id" class="row resolved">
-              <span class="tag">{{ alertTypeLabel(a.type) }}</span>
+              <span class="tag-col"><span class="tag">{{ alertTypeLabel(a.type) }}</span></span>
               <div class="body">
                 <p class="msg">{{ a.message }}</p>
                 <p class="meta num">{{ a.server_name }} · {{ formatTs(a.triggered_at) }} → {{ formatTs(a.resolved_at) }} · {{ a.notified ? '已推送' : '未推送' }}</p>
@@ -147,19 +149,21 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
 .history-title { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 16px; }
 .list { list-style: none; margin: 0; padding: 0; }
 .row {
-  display: flex; gap: 12px; align-items: flex-start;
+  display: flex; gap: 12px; align-items: center;   /* 标签/按钮与两行正文垂直居中 */
   padding: 14px 22px; border-top: 1px solid var(--border);
 }
 .row.resolved { opacity: 0.55; }
 .row.acked { opacity: 0.55; }
 .tag {
-  flex: none; margin-top: 1px; font-size: 10.5px; font-weight: 600;
+  display: inline-block; font-size: 10.5px; font-weight: 600;
   padding: 3px 9px; border-radius: 999px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   background: var(--surface-2); color: var(--ink-3); white-space: nowrap;
 }
+.tag-col { flex: none; width: 88px; display: flex; }  /* 固定标签列：胶囊自然宽度，正文对齐 */
 .tag[data-level='danger'] { background: var(--danger-bg); color: var(--danger); }
 .tag[data-level='warn'] { background: var(--warn-bg); color: var(--warn); }
-.acked-tag { flex: none; margin-top: 4px; font-size: 11px; color: var(--ink-3); }
+.acked-tag { flex: none; font-size: 11px; color: var(--ink-3); }
 .btn.ack {
   flex: none; margin-left: auto; height: 30px; padding: 0 12px;
   background: var(--surface-2); color: var(--ink-2); font-size: 11.5px; box-shadow: none;
