@@ -72,7 +72,7 @@ ADMIN_PASSWORD='换成你的密码' docker compose up -d --build
 docker compose logs -f
 ```
 
-唯一必需的环境变量为 `ADMIN_PASSWORD`，也可写入同目录的 `.env` 文件（单行 `ADMIN_PASSWORD=你的密码`）。服务启动后访问 `http://<主机>:8000`，登录并在设置页录入服务器的 `veid` 与 `api_key`（可在 KiwiVM 面板左侧的 API 页获取）。
+鉴权开启（默认）时建议设置 `ADMIN_PASSWORD`，也可写入同目录的 `.env` 文件（单行 `ADMIN_PASSWORD=你的密码`）；不设则首次启动自动生成并打印到日志。设置 `AUTH_DISABLED=1` 免鉴权后可不设。服务启动后访问 `http://<主机>:8000`，登录并在设置页录入服务器的 `veid` 与 `api_key`（可在 KiwiVM 面板左侧的 API 页获取）。
 
 也可以先构建镜像，再以 `docker run` 启动：
 
@@ -90,7 +90,7 @@ docker run -d --name bwg-panel --restart unless-stopped \
 
 ### 环境变量
 
-除 `ADMIN_PASSWORD` 外均可省略。
+所有变量均可省略。鉴权开启（默认）时建议设置 `ADMIN_PASSWORD`（缺省自动生成并打印到日志）；`AUTH_DISABLED=1` 免鉴权后可不设。
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
@@ -98,7 +98,10 @@ docker run -d --name bwg-panel --restart unless-stopped \
 | `SECRET_KEY` | 会话签名密钥 | 自动生成，持久化到 `/data/.secret_key` |
 | `DB_PATH` | SQLite 数据库路径 | `/data/panel.db`（镜像内） |
 | `COOKIE_SECURE` | 反代 HTTPS 时按 `X-Forwarded-Proto` 自动启用 Secure Cookie，通常无需设置 | 自动识别 |
+| `AUTH_DISABLED` | 内网免鉴权（`1`/`true`/`yes`/`on`）；仅限完全可信内网 | 关闭 |
 | `TZ` | 容器时区 | `Asia/Shanghai`（镜像内） |
+
+设置 `AUTH_DISABLED=1` 后面板跳过登录与会话校验，启动时也不种子管理员密码。仅用于完全可信的内网：免鉴权后同网段任何人可电源/快照操作。
 
 ### 数据与备份
 
@@ -115,6 +118,8 @@ docker cp bwg-panel:/data/backup.db ./backup.db
 
 > [!IMPORTANT]
 > 容器映射的 8000 端口为明文 HTTP，仅适用于内网。公网访问应在前端部署 Caddy 或 Nginx 反向代理并启用 HTTPS；面板会识别 `X-Forwarded-Proto: https` 自动启用 Secure Cookie，无需额外配置。
+>
+> 面板一旦公网可达，务必保持 `AUTH_DISABLED` 未设置（默认关闭）；免鉴权模式仅限完全可信内网。
 
 ### 离线演示
 

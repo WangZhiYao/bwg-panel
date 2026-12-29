@@ -78,3 +78,16 @@ def test_login_cookie_secure_auto_for_https_proxy(client):
     )
     assert r.status_code == 200
     assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_auth_disabled_bypasses_session(make_app):
+    app = make_app(auth_disabled=True)
+    with TestClient(app) as c:
+        assert c.get("/api/servers").status_code == 200
+        assert c.get("/api/meta").status_code == 200
+        r = c.post("/api/auth/login", json={"password": "anything"})
+        assert r.status_code == 200
+        assert r.json() == {"ok": True}
+        me = c.get("/api/auth/me")
+        assert me.status_code == 200
+        assert me.json() == {"user": "admin"}

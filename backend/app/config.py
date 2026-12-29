@@ -17,6 +17,7 @@ class Config:
     admin_password: str | None  # 首次启动种子密码；None 则自动生成打印
     mock: bool
     cookie_secure: bool = False
+    auth_disabled: bool = False
 
 
 def load_config(mock: bool = False, env_file: Path | None = None) -> Config:
@@ -65,10 +66,12 @@ def load_config(mock: bool = False, env_file: Path | None = None) -> Config:
                     f.write(f"{prefix}SECRET_KEY={secret_key}\n")
     admin_password = resolve("ADMIN_PASSWORD") or None
     cookie_secure = (resolve("COOKIE_SECURE") or "").strip().lower() in ("1", "true", "yes", "on")
+    auth_disabled = (resolve("AUTH_DISABLED") or "").strip().lower() in ("1", "true", "yes", "on")
     return Config(
         db_path=db_path,
         secret_key=secret_key,
         admin_password=admin_password,
         mock=mock,
         cookie_secure=cookie_secure,
+        auth_disabled=auth_disabled,
     )

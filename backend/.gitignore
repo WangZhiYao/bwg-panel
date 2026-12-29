@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SQLite 数据文件不入库（含真实 api_key 风险）
+data/*.db
+data/*.db-shm
+data/*.db-wal

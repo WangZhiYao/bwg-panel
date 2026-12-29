@@ -61,6 +61,23 @@ def test_cookie_secure_truthy_variants_and_default(tmp_path, monkeypatch):
     assert load_config(env_file=env).cookie_secure is False
 
 
+def test_auth_disabled_from_env_file(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("AUTH_DISABLED=1\n", encoding="utf-8")
+    assert load_config(env_file=env).auth_disabled is True
+
+
+def test_auth_disabled_truthy_variants_and_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTH_DISABLED", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("AUTH_DISABLED=true\n", encoding="utf-8")
+    assert load_config(env_file=env).auth_disabled is True
+    env.write_text("AUTH_DISABLED=0\n", encoding="utf-8")
+    assert load_config(env_file=env).auth_disabled is False
+    env.write_text("", encoding="utf-8")
+    assert load_config(env_file=env).auth_disabled is False
+
+
 def test_secret_key_persisted_next_to_db_when_db_path_env(tmp_path, monkeypatch):
     """容器一键部署：仅设置 ADMIN_PASSWORD/DB_PATH 时，密钥持久化在数据卷里。"""
     env = tmp_path / "empty.env"

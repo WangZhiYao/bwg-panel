@@ -54,6 +54,7 @@ def create_app(
     secret_key: str | None = None,
     admin_password: str | None = None,
     cookie_secure: bool | None = None,
+    auth_disabled: bool | None = None,
 ) -> FastAPI:
     if db_path is None or secret_key is None:
         # 完整注入（测试）则不读 .env：既保测试隔离，也避免宿主环境泄漏
@@ -64,8 +65,12 @@ def create_app(
         admin_password = admin_password or cfg.admin_password
         if cookie_secure is None:
             cookie_secure = cfg.cookie_secure
+        if auth_disabled is None:
+            auth_disabled = cfg.auth_disabled
     if cookie_secure is None:
         cookie_secure = False
+    if auth_disabled is None:
+        auth_disabled = False
 
     db = Database(db_path)
     shared_http = None if mock else httpx.AsyncClient(timeout=KiwiVMClient.TIMEOUT)
@@ -76,6 +81,7 @@ def create_app(
         mock=mock,
         login_limiter=auth.LoginRateLimiter(),
         cookie_secure=cookie_secure,
+        auth_disabled=auth_disabled,
     )
 
     @asynccontextmanager
@@ -101,7 +107,7 @@ def create_app(
                 await shared_http.aclose()
             db.close()
 
-    app = FastAPI(title="BWG Panel", version=VERSION, lifespan=lifespan)
+    app = FastAPI(title="BWG Panel", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.state = state
 
     # 注册在 Starlette 基类上：未命中路由的 404 抛的是基类而非 fastapi.HTTPException
@@ -210,6 +216,8 @@ def _seed_mock_ops(db, a_id: int, b_id: int) -> None:
 
 
 def _bootstrap_admin_password(state: AppState, admin_password: str | None) -> None:
+    if state.auth_disabled:
+        return
     stored = models.get_setting(state.db, "admin_password_hash")
     if admin_password:
         # ADMIN_PASSWORD 为唯一密码来源：首次写入；若部署时修改了环境变量也同步生效
