@@ -6,6 +6,10 @@ DEFAULTS: dict = {
     "smtp_user": "",
     "smtp_from": "",       # 空 → 发信地址回落 smtp_user
     "smtp_to": [],         # list[str]
+    "bark_server": "https://api.day.app",
+    "bark_key": "",
+    "bark_group": "bwg-panel",
+    "bark_level": "",      # 空串 = 不传 level 参数
     "threshold_warn": 0.8,
     "threshold_critical": 0.95,
     "threshold_disk": 0.9,  # 磁盘/内存单级占比告警（触发 ≥ t，恢复 < t-5pp 滞回）

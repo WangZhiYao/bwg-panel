@@ -131,6 +131,9 @@ export async function putSettings(body: SettingsUpdate) {
 export async function sendTestEmail() {
   return request<{ ok: boolean }>('/api/settings/test-email', { method: 'POST' })
 }
+export async function testBark() {
+  return request<{ ok: boolean }>('/api/settings/test-bark', { method: 'POST' })
+}
 export async function createServer(body: { name: string; veid: string; api_key: string }) {
   return request<ServerSummary>('/api/servers', { method: 'POST', body: JSON.stringify(body) })
 }

@@ -1,0 +1,103 @@
+"""Bark 推送：标准库 urllib.request 套 asyncio.to_thread（零新依赖，§8 异步不阻塞）。
+
+POST JSON 到 {server}/{key}；HTTP 2xx 即成功。server 来自用户输入，异常由调用方重试/告警。
+"""
+
+import asyncio
+import json
+import logging
+import urllib.error
+import urllib.request
+
+from app import models
+from app.defaults import DEFAULTS
+
+logger = logging.getLogger(__name__)
+
+BARK_TIMEOUT_SECONDS = 10
+BARK_LEVELS = frozenset({"active", "timeSensitive", "passive", "critical"})
+
+
+def load_bark_settings(db) -> dict | None:
+    """读 settings 拼 Bark 配置；key 缺失视为未配置，返回 None。
+
+    畸形值（server 非 http(s)、level 非法、类型不对）一律按未配置处理——绝不抛异常：
+    send_bark 的三态契约是调用方（fire-and-forget 告警路径）静默安全的前提。
+    """
+    raw_key = models.get_setting(db, "bark_key", DEFAULTS["bark_key"])
+    if not isinstance(raw_key, str):
+        return None
+    key = raw_key.strip()
+    if not key:
+        return None
+
+    raw_server = models.get_setting(db, "bark_server", DEFAULTS["bark_server"])
+    if not isinstance(raw_server, str):
+        return None
+    server = raw_server.strip() or DEFAULTS["bark_server"]
+    if not (server.startswith("http://") or server.startswith("https://")):
+        return None
+
+    raw_group = models.get_setting(db, "bark_group", DEFAULTS["bark_group"])
+    if not isinstance(raw_group, str):
+        return None
+    group = raw_group.strip() or DEFAULTS["bark_group"]
+
+    raw_level = models.get_setting(db, "bark_level", DEFAULTS["bark_level"])
+    if not isinstance(raw_level, str):
+        return None
+    level = raw_level.strip()
+    if level and level not in BARK_LEVELS:
+        return None
+
+    return {
+        "server": server,
+        "key": key,
+        "group": group,
+        "level": level,
+    }
+
+
+def bark_configured(db) -> bool:
+    return load_bark_settings(db) is not None
+
+
+def send_sync(settings: dict, title: str, body: str) -> None:
+    """同步推送（线程池里跑）。抛异常即失败，重试/告警由调用方决定。"""
+    url = f"{settings['server'].rstrip('/')}/{settings['key']}"
+    payload: dict = {"title": title, "body": body, "group": settings["group"]}
+    if settings.get("level"):
+        payload["level"] = settings["level"]
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json; charset=utf-8"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=BARK_TIMEOUT_SECONDS) as resp:
+            status = getattr(resp, "status", 0)
+            if not (200 <= status < 300):
+                raise RuntimeError(f"Bark 推送失败：HTTP {status}")
+    except urllib.error.HTTPError as e:
+        try:
+            raise RuntimeError(f"Bark 推送失败：HTTP {e.code}") from e
+        finally:
+            e.close()  # urlopen 在 with 之前抛出，fp 挂在异常上，须显式关闭避免 FD 延迟释放
+
+
+async def send_bark(db, title: str, body: str) -> bool | None:
+    """三态：None=未配置（静默跳过）；True=已发出；False=重试 1 次后仍失败。"""
+    settings = load_bark_settings(db)
+    if settings is None:
+        return None
+    for attempt in (1, 2):
+        try:
+            await asyncio.to_thread(send_sync, settings, title, body)
+            return True
+        except Exception:
+            if attempt == 2:
+                logger.exception("Bark 推送失败（已重试一次）")
+                return False
+    return False

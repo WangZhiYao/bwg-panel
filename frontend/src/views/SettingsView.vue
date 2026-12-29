@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import {
   ApiError, createServer, deleteServer, getSettings, getServers,
-  putSettings, sendTestEmail, updateServer,
+  putSettings, sendTestEmail, testBark, updateServer,
 } from '../api'
 import type { PanelSettings, ServerSummary } from '../types'
 import { toast } from '../toast'
@@ -14,6 +14,7 @@ const loading = ref(true)
 const failed = ref(false)
 const saving = ref(false)
 const testing = ref(false)
+const testingBark = ref(false)
 const servers = ref<ServerSummary[]>([])
 const passSet = ref(false)
 
@@ -24,6 +25,10 @@ const form = reactive({
   smtp_pass: '',            // 只写：空 = 不修改
   smtp_from: '',
   smtp_to: '',              // 逗号分隔输入
+  bark_server: 'https://api.day.app',
+  bark_key: '',
+  bark_group: 'bwg-panel',
+  bark_level: '',
   threshold_warn: 80,       // 界面百分比，提交转小数
   threshold_critical: 95,
   threshold_disk: 90,
@@ -39,6 +44,10 @@ function fillForm(s: PanelSettings) {
   form.smtp_user = s.smtp_user
   form.smtp_from = s.smtp_from
   form.smtp_to = s.smtp_to.join(', ')
+  form.bark_server = s.bark_server
+  form.bark_key = s.bark_key
+  form.bark_group = s.bark_group
+  form.bark_level = s.bark_level
   form.threshold_warn = Math.round(s.threshold_warn * 100)
   form.threshold_critical = Math.round(s.threshold_critical * 100)
   form.threshold_disk = Math.round(s.threshold_disk * 100)
@@ -76,6 +85,10 @@ async function save(): Promise<boolean> {
       smtp_pass: form.smtp_pass || undefined,
       smtp_from: form.smtp_from.trim(),
       smtp_to: form.smtp_to.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+      bark_server: form.bark_server.trim(),
+      bark_key: form.bark_key.trim(),
+      bark_group: form.bark_group.trim(),
+      bark_level: form.bark_level.trim(),
       threshold_warn: form.threshold_warn / 100,
       threshold_critical: form.threshold_critical / 100,
       threshold_disk: form.threshold_disk / 100,
@@ -107,6 +120,20 @@ async function testEmail() {
     toast(e instanceof ApiError ? e.message : '发送失败', 'danger')
   } finally {
     testing.value = false
+  }
+}
+
+async function sendTestBark() {
+  if (testingBark.value) return
+  if (!(await save())) return
+  testingBark.value = true
+  try {
+    await testBark()
+    toast('测试推送已发出，请在设备上查收')
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : '发送失败', 'danger')
+  } finally {
+    testingBark.value = false
   }
 }
 
@@ -187,7 +214,7 @@ async function doDelete() {
   <div class="page grid-bg">
     <TopBar />
     <main>
-      <div class="page-head"><div><h1>设置</h1><p class="sub">告警、采样与邮件通知</p></div></div>
+      <div class="page-head"><div><h1>设置</h1><p class="sub">告警、采样与通知</p></div></div>
 
       <div v-if="loading" class="skeleton-panel" aria-busy="true" aria-label="正在加载设置">
         <div class="panel sk-panel">
@@ -237,8 +264,29 @@ async function doDelete() {
             <label>收件人（逗号分隔）<input v-model="form.smtp_to" placeholder="me@example.com" aria-label="收件人"></label>
           </div>
           <div class="actions">
-            <button type="submit" class="btn primary" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
             <button type="button" class="btn" :disabled="testing" @click="testEmail">{{ testing ? '发送中…' : '发送测试邮件（先保存）' }}</button>
+          </div>
+
+          <div class="divider" />
+          <div class="panel-head"><div><h2>Bark 推送</h2><p class="sub">配置 Bark 后，告警通知只走 Bark，邮件停用</p></div></div>
+          <div class="divider" />
+          <div class="fields two">
+            <label>服务器<input v-model="form.bark_server" placeholder="https://api.day.app" aria-label="Bark 服务器"></label>
+            <label>Device Key<input v-model="form.bark_key" placeholder="设备密钥" aria-label="Bark Device Key"></label>
+            <label>分组<input v-model="form.bark_group" placeholder="bwg-panel" aria-label="Bark 分组"></label>
+            <label>级别
+              <select v-model="form.bark_level" aria-label="Bark 级别">
+                <option value="">不传</option>
+                <option value="active">active</option>
+                <option value="timeSensitive">timeSensitive</option>
+                <option value="passive">passive</option>
+                <option value="critical">critical</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="btn primary" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
+            <button type="button" class="btn" :disabled="testingBark" @click="sendTestBark">{{ testingBark ? '发送中…' : '发送测试推送（先保存）' }}</button>
           </div>
         </form>
 
@@ -312,14 +360,15 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
 .fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .span-all { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--ink-2); min-width: 0; }
-input {
+input, select {
   width: 100%; height: 42px; padding: 0 13px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-md);
   background: var(--surface); color: var(--ink); font-size: 13px; outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-input:hover { border-color: var(--ink-3); }
-input:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+select { cursor: pointer; }
+input:hover, select:hover { border-color: var(--ink-3); }
+input:focus, select:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
 .info { position: relative; display: inline-flex; align-items: center; margin-left: 4px; color: var(--ink-3); cursor: help; vertical-align: -2px; }
 .info:focus-visible { outline: none; color: var(--primary); }
 .tip-box {
