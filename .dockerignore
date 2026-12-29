@@ -33,3 +33,7 @@ backend/pytest.ini
 **/*.db
 **/*.db-shm
 **/*.db-wal
+
+# 部署宿主机运行时数据（compose 挂载产生的 ./data：panel.db + .secret_key）
+data
+**/.secret_key
