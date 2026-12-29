@@ -14,6 +14,8 @@ class LoginBody(BaseModel):
 
 @router.post("/login")
 async def login(body: LoginBody, request: Request, state: AppState = Depends(get_state)):
+    if state.auth_disabled:
+        return {"ok": True}
     # 生产经 Caddy 反代：FORWARDED_ALLOW_IPS 信任网关后，request.client.host 已是真实客户端 IP
     # （uvicorn 从 X-Forwarded-For 最右侧取首个非受信跳，客户端伪造头部无效）
     ip = request.client.host if request.client else "unknown"

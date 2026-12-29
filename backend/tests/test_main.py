@@ -35,6 +35,13 @@ def test_bootstrap_password_seeded(client):
     assert models.get_setting(state.db, "admin_password_hash")
 
 
+def test_bootstrap_skipped_when_auth_disabled(make_app):
+    from app import models
+    app = make_app(auth_disabled=True, admin_password=None)
+    with TestClient(app) as c:
+        assert not models.get_setting(c.app.state.state.db, "admin_password_hash")
+
+
 def test_mock_seeds_demo_alerts(mock_client):
     mock_client.post("/api/auth/login", json={"password": "pass1234"})
     r = mock_client.get("/api/alerts")
@@ -70,3 +77,9 @@ def test_admin_password_env_syncs_and_updates(tmp_path):
         mock=True, start_scheduler=False, db_path=db_path,
         secret_key="s", admin_password="second-pass",
     ), "second-pass") == 200
+
+
+def test_docs_endpoints_disabled(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
