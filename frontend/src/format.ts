@@ -103,3 +103,21 @@ const OPS_ACTION_LABELS: Record<string, string> = {
 export function opsActionLabel(a: string): string {
   return OPS_ACTION_LABELS[a] ?? a
 }
+
+export type PaceTone = 'ok' | 'warn' | 'bad'
+
+export function paceLabel(usedPct: number, elapsedPct: number): { label: string; tone: PaceTone } {
+  if (elapsedPct <= 0) return { label: '宽裕', tone: 'ok' }
+  if (usedPct <= elapsedPct - 10) return { label: '宽裕', tone: 'ok' }
+  if (usedPct <= elapsedPct) return { label: '正常', tone: 'ok' }
+  if (usedPct <= elapsedPct + 20) return { label: '偏快', tone: 'warn' }
+  return { label: '极快', tone: 'bad' }
+}
+
+export function etaText(seconds: number | null | undefined): string {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return ''
+  if (seconds < 3600) return `约 ${Math.round(seconds / 60)}m`
+  // 1h～24h 用小时：直接用天会出现「约 0.0d」这种读起来像立刻用完的文案
+  if (seconds < 86400) return `约 ${Math.round(seconds / 3600)}h`
+  return `约 ${(seconds / 86400).toFixed(1)}d`
+}

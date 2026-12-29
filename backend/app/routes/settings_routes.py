@@ -36,6 +36,8 @@ class SettingsBody(BaseModel):
     alert_duration_seconds: int | None = None
     sample_interval_seconds: int | None = None
     timezone: str | None = None
+    traffic_display: str | None = None
+    traffic_pace: str | None = None
 
 
 @router.get("")
@@ -97,6 +99,18 @@ async def put_settings(body: SettingsBody, state: AppState = Depends(get_state))
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, detail={
                 "error": "invalid_timezone", "message": "无法识别的时区（如 Asia/Shanghai）"})
+
+    display = updates.get("traffic_display")
+    if display is not None and display not in ("remain", "used"):
+        raise HTTPException(400, detail={
+            "error": "invalid_traffic_display",
+            "message": "额度显示仅支持 remain / used"})
+
+    pace = updates.get("traffic_pace")
+    if pace is not None and pace not in ("on", "off"):
+        raise HTTPException(400, detail={
+            "error": "invalid_traffic_pace",
+            "message": "额度消耗节奏仅支持 on / off"})
 
     to = updates.get("smtp_to")
     if to is not None:

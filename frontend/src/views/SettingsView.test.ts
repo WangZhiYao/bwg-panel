@@ -28,6 +28,8 @@ const settings: PanelSettings = {
   threshold_disk: 0.9, threshold_mem: 0.92,
   alert_duration_seconds: 300,
   sample_interval_seconds: 300, timezone: 'Asia/Shanghai',
+  // 非默认值钉住 fillForm：默认 remain/on，漏写回填会假绿
+  traffic_display: 'used', traffic_pace: 'off',
   smtp_pass_set: false,
 }
 
@@ -99,6 +101,21 @@ describe('SettingsView', () => {
     expect(body.bark_key).toBe('dev-key-1')
     expect(body.bark_group).toBe('alerts')
     expect(body.bark_level).toBe('critical')
+    expect(body.traffic_display).toBe('used')
+    expect(body.traffic_pace).toBe('off')
+  })
+
+  it('通用卡片：非默认值回填，保存纳入额度字段', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    expect((w.find('select[aria-label="额度显示"]').element as HTMLSelectElement).value).toBe('used')
+    expect((w.find('select[aria-label="额度消耗节奏"]').element as HTMLSelectElement).value).toBe('off')
+    expect(w.text()).toContain('通用')
+    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    const body = vi.mocked(putSettings).mock.calls[0][0]
+    expect(body.traffic_display).toBe('used')
+    expect(body.traffic_pace).toBe('off')
   })
 
   it('持续时长：渲染默认值、修改后随保存提交', async () => {

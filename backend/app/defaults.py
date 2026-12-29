@@ -17,4 +17,6 @@ DEFAULTS: dict = {
     "alert_duration_seconds": 300,  # 掉线/磁盘/内存持续越线该时长才告警（0=立即）
     "sample_interval_seconds": 300,
     "timezone": "Asia/Shanghai",
+    "traffic_display": "remain",  # remain=剩余% / used=已用%
+    "traffic_pace": "on",         # on=显示消耗节奏标签
 }

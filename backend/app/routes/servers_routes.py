@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app import models
 from app.defaults import DEFAULTS
+from app.pace import compute_pace
 from app.kiwivm.client import KiwiVMError  # noqa: F401（refresh 错误语义保留引用）
 from app.scheduler.sampler import sample_one
 from app.state import AppState, get_state, require_auth
@@ -60,6 +61,7 @@ def public_server(state: AppState, server: dict, tz_name: str | None = None) -> 
         "plan_swap": server["plan_swap"],
         # quota=0 表示档案未刷新（未采样过），前端按未知处理
         "traffic": {"used": used, "quota": 0 if quota is None else quota, "next_reset": server.get("data_next_reset")},
+        "pace": compute_pace(server, used, 0 if quota is None else quota, state.db),
         "latest": latest,
         "today_bytes": models.today_usage(state.db, server["id"], tz_name),
         "stale": stale,

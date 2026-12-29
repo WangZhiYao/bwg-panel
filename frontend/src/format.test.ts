@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { humanBytes, pct, daysUntil, timeAgo, pointsLabel, statusLabel, snapshotTime, alertTypeLabel, formatTs } from './format'
+import { humanBytes, pct, daysUntil, timeAgo, pointsLabel, statusLabel, snapshotTime, alertTypeLabel, formatTs, paceLabel, etaText } from './format'
 
 describe('humanBytes（1024 进制）', () => {
   it('各量级（尾零省略：1.00→1、1.50→1.5、337.00→337）', () => {
@@ -100,5 +100,38 @@ describe('M4 format 扩展', () => {
     expect(alertTypeLabel('ddos_nullroute')).toBe('DDoS 防护')
     expect(alertTypeLabel('email_error')).toBe('通知通道故障')
     expect(alertTypeLabel('weird')).toBe('weird')
+  })
+})
+
+describe('paceLabel（消耗节奏四档，边界 10/20）', () => {
+  it('elapsed=50 时 used 落在各档含边界', () => {
+    expect(paceLabel(40, 50)).toEqual({ label: '宽裕', tone: 'ok' })       // used == elapsed-10
+    expect(paceLabel(40.01, 50)).toEqual({ label: '正常', tone: 'ok' })
+    expect(paceLabel(50, 50)).toEqual({ label: '正常', tone: 'ok' })       // used == elapsed
+    expect(paceLabel(50.01, 50)).toEqual({ label: '偏快', tone: 'warn' })
+    expect(paceLabel(70, 50)).toEqual({ label: '偏快', tone: 'warn' })     // used == elapsed+20
+    expect(paceLabel(70.01, 50)).toEqual({ label: '极快', tone: 'bad' })
+  })
+  it('周期起点 elapsed=0 → 宽裕', () => {
+    expect(paceLabel(0, 0)).toEqual({ label: '宽裕', tone: 'ok' })
+  })
+})
+
+describe('etaText', () => {
+  it('不足 1 小时用分钟', () => {
+    expect(etaText(40 * 60)).toBe('约 40m')
+  })
+  it('1 小时到 24 小时用小时（不留 0.0d）', () => {
+    expect(etaText(3600)).toBe('约 1h')            // 1h 边界：旧实现会渲染「约 0.0d」
+    expect(etaText(90 * 60)).toBe('约 2h')
+    expect(etaText(12 * 3600)).toBe('约 12h')
+    expect(etaText(86400 - 1)).toBe('约 24h')
+  })
+  it('不少于 24 小时用天（1 位小数）', () => {
+    expect(etaText(12.4 * 86400)).toBe('约 12.4d')
+    expect(etaText(86400)).toBe('约 1.0d')
+  })
+  it('null → 空串', () => {
+    expect(etaText(null)).toBe('')
   })
 })
