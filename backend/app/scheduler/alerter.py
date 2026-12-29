@@ -9,7 +9,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from app import models, mailer
+from app import bark, mailer, models
 from app.defaults import DEFAULTS
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ TYPE_LABELS = {
     "disk_throttle": "磁盘 I/O 节流",
     "ddos_nullroute": "DDoS 防护",
     "collect_error": "采集失败",
-    "email_error": "邮件通道故障",
+    "email_error": "通知通道故障",
 }
 
 # 后台发信任务的强引用集合：asyncio 仅弱引用裸任务，不持有会被 GC 中途取消
@@ -268,8 +268,14 @@ async def _resolve(state, server: dict, alert: dict) -> None:
 async def _send_and_track(state, server: dict, *, subject: str, body: str,
                           alert_id: int | None) -> None:
     """发送 + 记账：成功 → notified=1 并解除 email_error；失败 → 记 email_error。
-    未配置 SMTP → 静默返回（notified 保持 0，配置完成后由 retry_unnotified 补发）。"""
-    sent = await mailer.send_mail(state.db, subject, body)
+
+    Bark 已配置则只走 Bark，否则走 SMTP；两者都未配置 → 静默返回
+    （notified 保持 0，配置完成后由 retry_unnotified 补发）。
+    """
+    if bark.bark_configured(state.db):
+        sent = await bark.send_bark(state.db, subject, body)
+    else:
+        sent = await mailer.send_mail(state.db, subject, body)
     if sent is None:
         return
     if sent:
@@ -280,20 +286,21 @@ async def _send_and_track(state, server: dict, *, subject: str, body: str,
             models.resolve_alert(state.db, act["id"], _now_iso())
         return
     if models.active_alert(state.db, server["id"], "email_error") is None:
-        models.create_alert(state.db, server_id=server["id"], type_="email_error",
-                            message=f"告警邮件发送失败：「{subject}」未送出，请检查 SMTP 设置",
-                            triggered_at=_now_iso())
+        models.create_alert(
+            state.db, server_id=server["id"], type_="email_error",
+            message=f"告警通知发送失败：「{subject}」未送出，请检查通知渠道设置（Bark / SMTP）",
+            triggered_at=_now_iso())
 
 
 async def retry_unnotified(state) -> None:
-    """每轮采样末尾补发：未解决且 notified=0 的告警（SMTP 恢复/配置后自动补齐）。
+    """每轮采样末尾补发：未解决且 notified=0 的告警（Bark/SMTP 恢复/配置后自动补齐）。
 
     防双发（§8 同一告警只发一封触发邮件）：本轮刚触发的告警跳过一个采样间隔——
     其 fire-and-forget 触发邮件可能仍卡在 SMTP 握手里（notified 尚为 0），此时补发
     会与在途邮件撞车造成同一告警两封；宽限一轮后仍未落地（发送失败/未配置）的，
     下一轮照常补发。
     """
-    if not mailer.smtp_configured(state.db):
+    if not bark.bark_configured(state.db) and not mailer.smtp_configured(state.db):
         return
     grace = float(models.get_setting(state.db, "sample_interval_seconds",
                                       DEFAULTS["sample_interval_seconds"]))

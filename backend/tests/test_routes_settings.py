@@ -24,6 +24,10 @@ def test_get_settings_defaults_without_password(client):
     assert body["timezone"] == "Asia/Shanghai"
     assert "smtp_pass" not in body  # 永不回传
     assert body["smtp_pass_set"] is False
+    assert body["bark_server"] == "https://api.day.app"
+    assert body["bark_key"] == ""
+    assert body["bark_group"] == "bwg-panel"
+    assert body["bark_level"] == ""
 
 
 def test_put_settings_updates_masks_and_trims(client):
@@ -133,6 +137,53 @@ def test_test_email_requires_config(client):
     r = client.post("/api/settings/test-email")
     assert r.status_code == 400
     assert r.json()["error"] == "smtp_not_configured"
+
+
+def test_put_settings_bark_validation(client):
+    login(client)
+    assert client.put("/api/settings", json={"bark_server": "ftp://x"}).json()["error"] == "invalid_bark_server"
+    assert client.put("/api/settings", json={"bark_server": "api.day.app"}).json()["error"] == "invalid_bark_server"
+    assert client.put("/api/settings", json={"bark_level": "urgent"}).json()["error"] == "invalid_bark_level"
+    r = client.put("/api/settings", json={
+        "bark_server": "https://bark.example.com",
+        "bark_key": " k ",
+        "bark_group": " g ",
+        "bark_level": "timeSensitive",
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["bark_server"] == "https://bark.example.com"
+    assert body["bark_key"] == "k"
+    assert body["bark_group"] == "g"
+    assert body["bark_level"] == "timeSensitive"
+    r2 = client.put("/api/settings", json={"bark_server": "", "bark_level": ""})
+    assert r2.status_code == 200
+
+
+def test_test_bark_requires_config(client):
+    login(client)
+    r = client.post("/api/settings/test-bark")
+    assert r.status_code == 400
+    assert r.json()["error"] == "bark_not_configured"
+
+
+def test_test_bark_ok_and_failure(client, monkeypatch):
+    from app import bark
+    login(client)
+    db = client.app.state.state.db
+    models.set_setting(db, "bark_key", "k")
+
+    async def ok_send(db, title, body):
+        return True
+    monkeypatch.setattr(bark, "send_bark", ok_send)
+    assert client.post("/api/settings/test-bark").status_code == 200
+
+    async def bad_send(db, title, body):
+        return False
+    monkeypatch.setattr(bark, "send_bark", bad_send)
+    r = client.post("/api/settings/test-bark")
+    assert r.status_code == 502
+    assert r.json()["error"] == "bark_send_failed"
 
 
 def test_test_email_ok_and_failure(client, monkeypatch):

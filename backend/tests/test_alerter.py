@@ -9,6 +9,8 @@ from app.db import Database
 from app.scheduler import alerter
 from app.state import AppState, ClientFactory
 
+_ORIGINAL_SEND_AND_TRACK = alerter._send_and_track
+
 
 def make_state(tmp_path) -> AppState:
     db = Database(str(tmp_path / "al.db"))
@@ -415,3 +417,82 @@ async def test_disk_high_duration_shortened_mid_window(tmp_path):
     models.set_setting(state.db, "alert_duration_seconds", 60)
     await alerter.check_server(state, server, s, now=1100.0)             # 持续 100s ≥ 新时长 60
     assert models.active_alert(state.db, server["id"], "disk_high")
+
+
+# ---------- 通知通道：Bark 优先于 SMTP ----------
+
+async def test_send_and_track_bark_configured_skips_mailer(tmp_path, monkeypatch):
+    """Bark 已配置 → 只走 Bark，mailer.send_mail 不被调用。"""
+    monkeypatch.setattr(alerter, "_send_and_track", _ORIGINAL_SEND_AND_TRACK)
+    state = make_state(tmp_path)
+    server = make_server(state)
+    models.set_setting(state.db, "bark_key", "devicekey")
+    mail_calls = {"n": 0}
+
+    async def fake_mail(*a, **k):
+        mail_calls["n"] += 1
+        return True
+
+    async def fake_bark(db, title, body):
+        return True
+
+    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
+    aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
+                              message="m", triggered_at="2026-09-12T00:00:00+00:00")
+
+    await alerter._send_and_track(state, server, subject="s", body="b", alert_id=aid)
+
+    assert mail_calls["n"] == 0
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (aid,))["notified"] == 1
+
+
+async def test_send_and_track_falls_back_to_mail_when_bark_unconfigured(tmp_path, monkeypatch):
+    """Bark 未配置 → 走邮件。"""
+    monkeypatch.setattr(alerter, "_send_and_track", _ORIGINAL_SEND_AND_TRACK)
+    state = make_state(tmp_path)
+    server = make_server(state)
+    bark_calls = {"n": 0}
+
+    async def fake_bark(*a, **k):
+        bark_calls["n"] += 1
+        return True
+
+    async def fake_mail(db, subject, body):
+        return True
+
+    monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
+    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
+                              message="m", triggered_at="2026-09-12T00:00:00+00:00")
+
+    await alerter._send_and_track(state, server, subject="s", body="b", alert_id=aid)
+
+    assert bark_calls["n"] == 0
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (aid,))["notified"] == 1
+
+
+async def test_send_and_track_bark_failure_records_email_error(tmp_path, monkeypatch):
+    """Bark 发送失败 → 记 email_error 且 notified=0。"""
+    monkeypatch.setattr(alerter, "_send_and_track", _ORIGINAL_SEND_AND_TRACK)
+    state = make_state(tmp_path)
+    server = make_server(state)
+    models.set_setting(state.db, "bark_key", "devicekey")
+
+    async def fake_bark(db, title, body):
+        return False
+
+    async def fake_mail(*a, **k):
+        raise AssertionError("mailer.send_mail 不应被调用")
+
+    monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
+    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
+                              message="m", triggered_at="2026-09-12T00:00:00+00:00")
+
+    await alerter._send_and_track(state, server, subject="主题X", body="b", alert_id=aid)
+
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (aid,))["notified"] == 0
+    act = models.active_alert(state.db, server["id"], "email_error")
+    assert act and "主题X" in act["message"]
+    assert "通知渠道设置" in act["message"]

@@ -12,6 +12,7 @@ app/
 ├─ models.py      # 表定义与访问函数
 ├─ auth.py        # 登录、签名 Cookie 会话与登录限速
 ├─ mailer.py      # SMTP 告警邮件
+├─ bark.py        # Bark 告警推送（配置后替代邮件）
 ├─ state.py       # 进程内共享状态（客户端工厂、点数缓存等）
 ├─ routes/        # auth / servers / power / snapshots / alerts / settings / meta
 ├─ kiwivm/        # KiwiVM API 封装（超时、重试、点数账本）与 mock 客户端

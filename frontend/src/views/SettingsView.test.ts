@@ -10,17 +10,20 @@ vi.mock('../api', () => ({
   getServers: vi.fn(),
   putSettings: vi.fn(),
   sendTestEmail: vi.fn(),
+  testBark: vi.fn(),
   createServer: vi.fn(),
   updateServer: vi.fn(),
   deleteServer: vi.fn(),
 }))
-import { createServer, deleteServer, getSettings, getServers, putSettings, sendTestEmail, updateServer } from '../api'
+import { createServer, deleteServer, getSettings, getServers, putSettings, sendTestEmail, testBark, updateServer } from '../api'
 import type { PanelSettings, ServerSummary } from '../types'
 import SettingsView from './SettingsView.vue'
 
 const settings: PanelSettings = {
   smtp_host: 'smtp.example.com', smtp_port: 465, smtp_user: 'panel@x.com',
   smtp_from: '', smtp_to: ['a@x.com', 'b@x.com'],
+  // 用非默认值钉住 fillForm 回填：与表单初始默认值重合则漏写回填也会假绿
+  bark_server: 'https://bark.example.com', bark_key: 'dev-key-1', bark_group: 'alerts', bark_level: 'critical',
   threshold_warn: 0.8, threshold_critical: 0.95,
   threshold_disk: 0.9, threshold_mem: 0.92,
   alert_duration_seconds: 300,
@@ -41,6 +44,7 @@ beforeEach(() => {
   vi.mocked(getServers).mockReset().mockResolvedValue([server])
   vi.mocked(putSettings).mockReset().mockResolvedValue({ ...settings })
   vi.mocked(sendTestEmail).mockReset().mockResolvedValue({ ok: true })
+  vi.mocked(testBark).mockReset().mockResolvedValue({ ok: true })
   vi.mocked(createServer).mockReset().mockResolvedValue(server)
   vi.mocked(deleteServer).mockReset().mockResolvedValue(undefined)
 })
@@ -72,6 +76,11 @@ describe('SettingsView', () => {
     expect(w.findAll('th').map((th) => th.text())).toEqual(['昵称', 'VEID', '操作'])
     expect(w.find('.tbl').text()).not.toContain('API Key')
     expect(w.find('.tbl').text()).not.toContain('●●●●●●')
+    expect((input(w, 'Bark 服务器').element as HTMLInputElement).value).toBe('https://bark.example.com')
+    expect((input(w, 'Bark Device Key').element as HTMLInputElement).value).toBe('dev-key-1')
+    expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('alerts')
+    expect((w.find('select[aria-label="Bark 级别"]').element as HTMLSelectElement).value).toBe('critical')
+    expect(w.text()).toContain('配置 Bark 后，告警通知只走 Bark，邮件停用')
   })
 
   it('保存：阈值转小数、收件人拆数组、空密码字段省略', async () => {
@@ -86,6 +95,10 @@ describe('SettingsView', () => {
     expect(body.threshold_critical).toBe(0.95)
     expect(body.smtp_to).toEqual(['a@x.com', 'b@x.com'])
     expect(body.smtp_pass).toBeUndefined()
+    expect(body.bark_server).toBe('https://bark.example.com')
+    expect(body.bark_key).toBe('dev-key-1')
+    expect(body.bark_group).toBe('alerts')
+    expect(body.bark_level).toBe('critical')
   })
 
   it('持续时长：渲染默认值、修改后随保存提交', async () => {
@@ -114,6 +127,22 @@ describe('SettingsView', () => {
     await w.findAll('button').find(b => b.text().includes('发送测试邮件'))!.trigger('click')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
     expect(sendTestEmail).not.toHaveBeenCalled()
+  })
+
+  it('测试 Bark：先保存，保存失败则不发', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    await w.findAll('button').find(b => b.text().includes('发送测试推送'))!.trigger('click')
+    await vi.waitFor(() => expect(testBark).toHaveBeenCalled())
+    expect(putSettings).toHaveBeenCalled()
+
+    vi.mocked(testBark).mockClear()
+    vi.mocked(putSettings).mockClear()
+    vi.mocked(putSettings).mockRejectedValueOnce(
+      Object.assign(new Error('校验失败'), { code: 'invalid_bark_server' }) as never)
+    await w.findAll('button').find(b => b.text().includes('发送测试推送'))!.trigger('click')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect(testBark).not.toHaveBeenCalled()
   })
 
   it('添加服务器：填表提交后调 createServer', async () => {

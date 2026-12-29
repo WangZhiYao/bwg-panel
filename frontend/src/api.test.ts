@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, authDisabled, clearAuthCache, copyBackupToSnapshot, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getBackups, getHistory, getServers, getSnapshots, login, logout, me, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, updateServer } from './api'
+import { ApiError, authDisabled, clearAuthCache, copyBackupToSnapshot, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getBackups, getHistory, getServers, getSnapshots, login, logout, me, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, testBark, updateServer } from './api'
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn().mockResolvedValue(
@@ -236,6 +236,13 @@ describe('M4 端点 URL 契约', () => {
     const fn = mockFetch(200, { ok: true })
     await sendTestEmail()
     expect(fn.mock.calls[0][0]).toBe('/api/settings/test-email')
+    expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST')
+  })
+
+  it('testBark POST', async () => {
+    const fn = mockFetch(200, { ok: true })
+    await testBark()
+    expect(fn.mock.calls[0][0]).toBe('/api/settings/test-bark')
     expect((fn.mock.calls[0][1] as RequestInit).method).toBe('POST')
   })
 

@@ -84,6 +84,10 @@ export interface PanelSettings {
   smtp_user: string
   smtp_from: string
   smtp_to: string[]
+  bark_server: string
+  bark_key: string
+  bark_group: string
+  bark_level: string
   threshold_warn: number
   threshold_critical: number
   threshold_disk: number

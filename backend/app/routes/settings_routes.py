@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app import mailer, models
+from app import bark, mailer, models
 from app.defaults import DEFAULTS
 from app.state import AppState, get_state, require_auth
 
@@ -25,6 +25,10 @@ class SettingsBody(BaseModel):
     smtp_pass: str | None = None
     smtp_from: str | None = None
     smtp_to: list[str] | None = None
+    bark_server: str | None = None
+    bark_key: str | None = None
+    bark_group: str | None = None
+    bark_level: str | None = None
     threshold_warn: float | None = None
     threshold_critical: float | None = None
     threshold_disk: float | None = None
@@ -98,6 +102,22 @@ async def put_settings(body: SettingsBody, state: AppState = Depends(get_state))
     if to is not None:
         updates["smtp_to"] = [x.strip() for x in to if x and x.strip()]
 
+    for key in ("bark_server", "bark_key", "bark_group", "bark_level"):
+        if key in updates and isinstance(updates[key], str):
+            updates[key] = updates[key].strip()
+
+    server = updates.get("bark_server")
+    if server and not (server.startswith("http://") or server.startswith("https://")):
+        raise HTTPException(400, detail={
+            "error": "invalid_bark_server",
+            "message": "Bark 服务器须以 http:// 或 https:// 开头"})
+
+    level = updates.get("bark_level")
+    if level and level not in bark.BARK_LEVELS:
+        raise HTTPException(400, detail={
+            "error": "invalid_bark_level",
+            "message": "Bark 级别仅支持 active / timeSensitive / passive / critical"})
+
     for key, value in updates.items():
         models.set_setting(state.db, key, value)
 
@@ -121,4 +141,20 @@ async def test_email(state: AppState = Depends(get_state)):
         raise HTTPException(502, detail={
             "error": "email_send_failed",
             "message": "邮件发送失败，请检查 SMTP 主机/端口/账号/授权码"})
+    return {"ok": True}
+
+
+@router.post("/test-bark")
+async def test_bark(state: AppState = Depends(get_state)):
+    """立即发一条测试推送（同步等待结果，前端按钮 loading）。"""
+    if not bark.bark_configured(state.db):
+        raise HTTPException(400, detail={
+            "error": "bark_not_configured",
+            "message": "请先填写并保存 Bark 设置（Device Key）"})
+    sent = await bark.send_bark(state.db, "BWG 面板测试推送",
+                                "这是一条测试推送：Bark 通道工作正常。")
+    if sent is not True:
+        raise HTTPException(502, detail={
+            "error": "bark_send_failed",
+            "message": "Bark 推送失败，请检查服务器地址与 Device Key"})
     return {"ok": True}

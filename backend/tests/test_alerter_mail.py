@@ -103,10 +103,37 @@ async def test_retry_unnotified_skips_when_unconfigured(tmp_path, monkeypatch):
     state = make_state(tmp_path)
     make_server(state)
     monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: False)
+    monkeypatch.setattr(alerter.bark, "bark_configured", lambda db: False)
     sent = patch_send(monkeypatch, True)
 
     await alerter.retry_unnotified(state)
     assert sent == []
+
+
+async def test_retry_unnotified_runs_when_only_bark_configured(tmp_path, monkeypatch):
+    """Bark 已配置、SMTP 未配置时仍补发（走 Bark 通道）。"""
+    state = make_state(tmp_path)
+    server = make_server(state)
+    monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: False)
+    monkeypatch.setattr(alerter.bark, "bark_configured", lambda db: True)
+    bark_sent = []
+
+    async def fake_bark(db, title, body):
+        bark_sent.append((title, body))
+        return True
+
+    async def fake_mail(*a, **k):
+        raise AssertionError("mailer.send_mail 不应被调用")
+
+    monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
+    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    a1 = models.create_alert(state.db, server_id=server["id"], type_="offline",
+                             message="待补发", triggered_at="2026-09-12T00:00:00+00:00")
+
+    await alerter.retry_unnotified(state)
+
+    assert len(bark_sent) == 1 and "待补发" in bark_sent[0][1]
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (a1,))["notified"] == 1
 
 
 async def test_retry_unnotified_age_guard_skips_young_rows(tmp_path, monkeypatch):

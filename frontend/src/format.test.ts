@@ -98,6 +98,7 @@ describe('M4 format 扩展', () => {
     expect(alertTypeLabel('cpu_throttle')).toBe('CPU 节流')
     expect(alertTypeLabel('disk_throttle')).toBe('磁盘 I/O 节流')
     expect(alertTypeLabel('ddos_nullroute')).toBe('DDoS 防护')
+    expect(alertTypeLabel('email_error')).toBe('通知通道故障')
     expect(alertTypeLabel('weird')).toBe('weird')
   })
 })
