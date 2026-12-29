@@ -1,0 +1,4 @@
+# docker compose 本地环境变量（可能含 ADMIN_PASSWORD），严禁入库
+.env
+.env.*
+!.env.example
