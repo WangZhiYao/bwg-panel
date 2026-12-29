@@ -22,7 +22,7 @@ def test_me_requires_session(client):
     client.post("/api/auth/login", json={"password": "pass1234"})
     r = client.get("/api/auth/me")
     assert r.status_code == 200
-    assert r.json() == {"user": "admin"}
+    assert r.json() == {"user": "admin", "auth_disabled": False}
 
 
 def test_logout_clears_session(client):
@@ -90,4 +90,4 @@ def test_auth_disabled_bypasses_session(make_app):
         assert r.json() == {"ok": True}
         me = c.get("/api/auth/me")
         assert me.status_code == 200
-        assert me.json() == {"user": "admin"}
+        assert me.json() == {"user": "admin", "auth_disabled": True}

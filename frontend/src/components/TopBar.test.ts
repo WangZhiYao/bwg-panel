@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
-vi.mock('../api', () => ({
-  ApiError: class extends Error { code = 'x' },
-  logout: vi.fn(),
-  getAlerts: vi.fn(),
-}))
-import { getAlerts } from '../api'
+vi.mock('../api', async () => {
+  const { ref } = await import('vue')
+  return {
+    ApiError: class extends Error { code = 'x' },
+    logout: vi.fn(),
+    getAlerts: vi.fn(),
+    authDisabled: ref(false),
+  }
+})
+import { authDisabled, getAlerts } from '../api'
 import type { AlertRow } from '../types'
 import TopBar from './TopBar.vue'
 
@@ -31,6 +35,7 @@ const row = (over: Partial<AlertRow> = {}): AlertRow => ({
 })
 
 beforeEach(() => {
+  authDisabled.value = false
   vi.mocked(getAlerts).mockReset().mockResolvedValue([row()])
 })
 
@@ -55,6 +60,19 @@ describe('TopBar', () => {
       Array.from({ length: 120 }, (_, i) => row({ id: i + 1 })))
     const w = mountBar()
     await vi.waitFor(() => expect(w.find('.badge').text()).toBe('99+'))
+  })
+
+  it('默认显示退出链接，设置入口常驻', async () => {
+    const w = mountBar()
+    await vi.waitFor(() => expect(w.text()).toContain('设置'))
+    expect(w.text()).toContain('退出')
+  })
+
+  it('auth_disabled 时隐藏退出链接，设置入口仍在', async () => {
+    authDisabled.value = true
+    const w = mountBar()
+    await vi.waitFor(() => expect(w.text()).toContain('设置'))
+    expect(w.text()).not.toContain('退出')
   })
 
   it('60s 轮询重拉，卸载后停止（无泄漏）', () => {

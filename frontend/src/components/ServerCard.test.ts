@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ServerCard from './ServerCard.vue'
 import type { ServerSummary } from '../types'
@@ -7,7 +7,7 @@ vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
   powerServer: vi.fn().mockResolvedValue(undefined),
 }))
-import { powerServer } from '../api'
+import { authDisabled, powerServer } from '../api'
 
 const server: ServerSummary = {
   id: 1, name: 'VPS-A', veid: '9000001',
@@ -24,6 +24,10 @@ const server: ServerSummary = {
   },
   stale: false,
 }
+
+afterEach(() => {
+  authDisabled.value = false
+})
 
 describe('ServerCard', () => {
   it('渲染昵称/机房/IP/运行徽章', () => {
@@ -135,5 +139,23 @@ describe('M3 电源操作', () => {
     const w = mount(ServerCard, { props: { server: stopped, todayBytes: null } })
     expect(w.text()).toContain('开机')
     expect(w.text()).toContain('已关机')                    // statusLabel 映射
+  })
+})
+
+describe('AUTH_DISABLED 隐藏风险按钮', () => {
+  it('默认路径仍显示重启/关机/快照/刷新', () => {
+    const w = mount(ServerCard, { props: { server, todayBytes: null } })
+    const labels = w.findAll('footer button').map(b => b.text().replace(/\s+/g, ' ').trim())
+    expect(labels).toEqual(['重启', '关机', '快照', '刷新'])
+  })
+
+  it('免鉴权时隐藏重启/关机/快照，只留刷新', () => {
+    authDisabled.value = true
+    const w = mount(ServerCard, { props: { server, todayBytes: null } })
+    const labels = w.findAll('footer button').map(b => b.text())
+    expect(labels).toEqual(['刷新'])
+    expect(w.text()).not.toContain('重启')
+    expect(w.text()).not.toContain('关机')
+    expect(w.text()).not.toContain('快照')
   })
 })

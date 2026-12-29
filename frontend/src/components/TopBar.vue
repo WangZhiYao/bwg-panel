@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getAlerts, logout } from '../api'
+import { authDisabled, getAlerts, logout } from '../api'
 import Icon from './Icon.vue'
 
 const router = useRouter()
@@ -51,6 +51,7 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
           <Icon name="settings" :size="14" /><span class="label">设置</span>
         </router-link>
         <a
+          v-if="!authDisabled"
           class="link" role="button" tabindex="0"
           @click="doLogout" @keydown.enter.prevent="doLogout" @keydown.space.prevent="doLogout"
         ><Icon name="logout" :size="14" /><span class="label">退出</span></a>
