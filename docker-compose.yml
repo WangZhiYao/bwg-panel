@@ -11,7 +11,6 @@ services:
       # AUTH_DISABLED=1 时可不设；否则每次启动同步到面板
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
-      - bwg-data:/data
-
-volumes:
-  bwg-data:
+      # 宿主机目录挂载：数据落在 compose 文件旁的 ./data/（panel.db + .secret_key），
+      # 便于备份；entrypoint 会自动修正 root 所有目录的权限
+      - ./data:/data
