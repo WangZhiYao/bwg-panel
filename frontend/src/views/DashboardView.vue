@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { getMeta, getServers, refreshServer, getAlerts, ApiError } from '../api'
+import { getMeta, getServers, refreshServer, getAlerts, getSettings, ApiError } from '../api'
 import type { AlertRow, Meta, ServerSummary } from '../types'
 import { pointsLabel, timeAgo } from '../format'
 import TopBar from '../components/TopBar.vue'
@@ -15,6 +15,8 @@ const todayMap = ref<Record<number, number | null>>({})
 const loading = ref(true)
 const loadFailed = ref(false)
 const refreshing = ref<number | null>(null)
+const trafficDisplay = ref<'remain' | 'used'>('remain')
+const trafficPace = ref<'on' | 'off'>('on')
 let timer: ReturnType<typeof setInterval> | null = null
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let pollLeft = 0
@@ -46,10 +48,11 @@ function onOpDone(updated: ServerSummary | null) {
 async function load() {
   try {
     // 并行拉取，避免 服务器 → 历史 → meta 串行瀑布
-    const [list, active, m] = await Promise.all([
+    const [list, active, m, settings] = await Promise.all([
       getServers(),
       getAlerts(true).catch(() => null),   // 横幅数据失败容忍
       getMeta().catch(() => null),
+      getSettings().catch(() => null),     // 额度展示偏好失败回落 remain/on
     ])
     servers.value = list
     if (active) activeAlerts.value = active
@@ -57,6 +60,10 @@ async function load() {
     list.forEach((s) => { map[s.id] = s.today_bytes ?? null })
     todayMap.value = map
     meta.value = m
+    if (settings) {
+      trafficDisplay.value = settings.traffic_display === 'used' ? 'used' : 'remain'
+      trafficPace.value = settings.traffic_pace === 'off' ? 'off' : 'on'
+    }
     loadFailed.value = false
   } catch (e) {
     if (e instanceof ApiError && e.code === 'unauthorized') return
@@ -149,6 +156,7 @@ onUnmounted(() => {
         <ServerCard
           v-for="s in servers" :key="s.id"
           :server="s" :today-bytes="todayMap[s.id] ?? null"
+          :traffic-display="trafficDisplay" :traffic-pace="trafficPace"
           :refreshing="refreshing === s.id"
           @refresh="refresh(s.id)"
           @opdone="onOpDone"

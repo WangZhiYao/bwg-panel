@@ -28,6 +28,8 @@ def test_get_settings_defaults_without_password(client):
     assert body["bark_key"] == ""
     assert body["bark_group"] == "bwg-panel"
     assert body["bark_level"] == ""
+    assert body["traffic_display"] == "remain"
+    assert body["traffic_pace"] == "on"
 
 
 def test_put_settings_updates_masks_and_trims(client):
@@ -247,3 +249,16 @@ def test_put_settings_alert_duration_validation_and_roundtrip(client):
     r0 = client.put("/api/settings", json={"alert_duration_seconds": 0})
     assert r0.status_code == 200
     assert client.get("/api/settings").json()["alert_duration_seconds"] == 0  # 0 是合法实值，不得回落默认
+
+
+def test_put_settings_traffic_display_and_pace_validation(client):
+    login(client)
+    assert client.put("/api/settings", json={"traffic_display": "percent"}).json()[
+        "error"] == "invalid_traffic_display"
+    assert client.put("/api/settings", json={"traffic_pace": "yes"}).json()[
+        "error"] == "invalid_traffic_pace"
+    r = client.put("/api/settings", json={"traffic_display": "used", "traffic_pace": "off"})
+    assert r.status_code == 200
+    body = client.get("/api/settings").json()
+    assert body["traffic_display"] == "used"
+    assert body["traffic_pace"] == "off"

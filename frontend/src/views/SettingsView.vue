@@ -36,6 +36,8 @@ const form = reactive({
   alert_duration_seconds: 300,
   sample_interval_seconds: 300,
   timezone: 'Asia/Shanghai',
+  traffic_display: 'remain' as 'remain' | 'used',
+  traffic_pace: 'on' as 'on' | 'off',
 })
 
 function fillForm(s: PanelSettings) {
@@ -55,6 +57,8 @@ function fillForm(s: PanelSettings) {
   form.alert_duration_seconds = s.alert_duration_seconds
   form.sample_interval_seconds = s.sample_interval_seconds
   form.timezone = s.timezone
+  form.traffic_display = s.traffic_display === 'used' ? 'used' : 'remain'
+  form.traffic_pace = s.traffic_pace === 'off' ? 'off' : 'on'
   passSet.value = s.smtp_pass_set
 }
 
@@ -96,6 +100,8 @@ async function save(): Promise<boolean> {
       alert_duration_seconds: form.alert_duration_seconds,
       sample_interval_seconds: form.sample_interval_seconds,
       timezone: form.timezone.trim(),
+      traffic_display: form.traffic_display,
+      traffic_pace: form.traffic_pace,
     })
     fillForm(s)
     form.smtp_pass = ''
@@ -235,6 +241,24 @@ async function doDelete() {
       </p>
       <template v-else>
         <form class="panel form-panel" @submit.prevent="save">
+          <div class="panel-head"><div><h2>通用</h2><p class="sub">额度展示</p></div></div>
+          <div class="divider" />
+          <div class="fields two">
+            <label>额度显示
+              <select v-model="form.traffic_display" aria-label="额度显示">
+                <option value="remain">剩余</option>
+                <option value="used">已用</option>
+              </select>
+            </label>
+            <label>额度消耗节奏
+              <select v-model="form.traffic_pace" aria-label="额度消耗节奏">
+                <option value="on">开</option>
+                <option value="off">关</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="divider" />
           <div class="panel-head"><div><h2>告警与采样</h2><p class="sub">阈值与采集周期</p></div></div>
           <div class="divider" />
           <div class="fields">

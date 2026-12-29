@@ -15,6 +15,7 @@ const server: ServerSummary = {
   ip_addresses: ['104.194.1.1'],
   plan_disk: '20 G', plan_ram: '1.0 G', plan_swap: '256 MB',
   traffic: { used: 337 * 1024 ** 3, quota: 1024 ** 4, next_reset: null },
+  pace: null,
   latest: {
     id: 1, server_id: 1, ts: new Date().toISOString(), status: 'running',
     data_counter: 337 * 1024 ** 3, disk_used_b: 18.2 * 1024 ** 3, disk_quota_b: 20 * 1024 ** 3,
@@ -99,6 +100,114 @@ describe('ServerCard', () => {
   it('latest 为 null → 无数据徽章', () => {
     const w = mount(ServerCard, { props: { server: { ...server, latest: null }, todayBytes: null } })
     expect(w.text()).toContain('无数据')
+  })
+})
+
+describe('额度显示与消耗节奏', () => {
+  it('默认显示剩余百分比，可切换为已用', () => {
+    const remain = mount(ServerCard, { props: { server, todayBytes: null } })
+    expect(remain.find('.traffic-remain').text()).toMatch(/^剩余\s/)
+    expect(remain.find('.traffic-remain').classes()).toContain('tone-ok')
+
+    const used = mount(ServerCard, { props: { server, todayBytes: null, trafficDisplay: 'used' } })
+    expect(used.find('.traffic-remain').text()).toMatch(/^已用\s/)
+    expect(used.find('.traffic-remain').classes()).toContain('tone-ok')
+  })
+
+  it('剩余 < 20% 为橙色', () => {
+    const hot = { ...server, traffic: { used: 850 * 1024 ** 3, quota: 1024 ** 4, next_reset: null } }
+    const w = mount(ServerCard, { props: { server: hot, todayBytes: null } })
+    expect(w.find('.traffic-remain').classes()).toContain('tone-warn')
+    expect(w.find('.traffic-remain').text()).toMatch(/^剩余\s/)
+  })
+
+  it('用完显示已用完且为红色', () => {
+    const full = { ...server, traffic: { used: 1024 ** 4, quota: 1024 ** 4, next_reset: null } }
+    const w = mount(ServerCard, { props: { server: full, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('已用完')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
+  })
+
+  it('used 模式用完仍显示已用完（不显示已用 100%）', () => {
+    const full = { ...server, traffic: { used: 1024 ** 4, quota: 1024 ** 4, next_reset: null } }
+    const w = mount(ServerCard, { props: { server: full, todayBytes: null, trafficDisplay: 'used' } })
+    expect(w.find('.traffic-remain').text()).toBe('已用完')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
+  })
+
+  it('取整后色档与文案一致：剩余 19.5% 显示 20% 且为绿色', () => {
+    // 1024^4 配额用掉 83% → 剩余 17%？不：这里精确构造 19.5%
+    const quota = 1000 * 1024 ** 3
+    const used = 805 * 1024 ** 3   // 剩余 19.5%
+    const edge = { ...server, traffic: { used, quota, next_reset: null } }
+    const w = mount(ServerCard, { props: { server: edge, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('剩余 20%')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-ok')
+    expect(w.find('.traffic-remain').classes()).not.toContain('tone-warn')
+  })
+
+  it('latest 缺失显示额度查询失败', () => {
+    const w = mount(ServerCard, { props: { server: { ...server, latest: null }, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('额度查询失败')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
+  })
+
+  it('status 为空视为查询失败', () => {
+    const bad = { ...server, latest: { ...server.latest!, status: '' } }
+    const w = mount(ServerCard, { props: { server: bad, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('额度查询失败')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
+  })
+
+  it('pace 标签展示文案与 title；off 不渲染', () => {
+    const paced = {
+      ...server,
+      pace: {
+        cycle_start: '2020-01-01T00:00:00+00:00',
+        elapsed_pct: 45,
+        used_pct: 52,
+        eta_seconds: 12.4 * 86400,
+      },
+    }
+    const on = mount(ServerCard, { props: { server: paced, todayBytes: null, trafficPace: 'on' } })
+    const badge = on.find('.pace')
+    expect(badge.exists()).toBe(true)
+    expect(badge.text()).toBe('偏快 约 12.4d 用完')
+    expect(badge.classes()).toContain('tone-warn')
+    expect(badge.attributes('title')).toBe('时间进度 45% · 已用 52%')
+
+    const off = mount(ServerCard, { props: { server: paced, todayBytes: null, trafficPace: 'off' } })
+    expect(off.find('.pace').exists()).toBe(false)
+  })
+
+  it('周期刚开始且用量可忽略 → 宽裕；开局用掉大头 → 仍按四档判定', () => {
+    const cycleStart = new Date(Date.now() - 3600_000).toISOString()   // 1 小时前开始
+    const mild = {
+      ...server,
+      pace: { cycle_start: cycleStart, elapsed_pct: 0.1, used_pct: 5, eta_seconds: null },
+    }
+    const mildW = mount(ServerCard, { props: { server: mild, todayBytes: null } })
+    expect(mildW.find('.pace').text()).toBe('宽裕')
+    expect(mildW.find('.pace').classes()).toContain('tone-ok')
+
+    const hot = {
+      ...server,
+      pace: { cycle_start: cycleStart, elapsed_pct: 0.2, used_pct: 85, eta_seconds: null },
+    }
+    const hotW = mount(ServerCard, { props: { server: hot, todayBytes: null } })
+    expect(hotW.find('.pace').text()).toBe('极快')   // 无 eta 不带「约 X 用完」后缀
+    expect(hotW.find('.pace').classes()).toContain('tone-bad')
+  })
+
+  it('quota 未知不显示 pace 标签', () => {
+    const unknown = {
+      ...server,
+      traffic: { used: null, quota: 0, next_reset: null },
+      pace: { cycle_start: '2020-01-01T00:00:00+00:00', elapsed_pct: 10, used_pct: 10, eta_seconds: null },
+    }
+    const w = mount(ServerCard, { props: { server: unknown, todayBytes: null } })
+    expect(w.find('.pace').exists()).toBe(false)
+    expect(w.find('.traffic-remain').text()).toBe('--')
   })
 })
 

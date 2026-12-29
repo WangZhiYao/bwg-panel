@@ -14,6 +14,12 @@ export interface ServerSummary {
   ip_addresses: string[]
   plan_disk: string | null; plan_ram: string | null; plan_swap: string | null
   traffic: { used: number | null; quota: number; next_reset: string | null }
+  pace: {
+    cycle_start: string
+    elapsed_pct: number
+    used_pct: number
+    eta_seconds: number | null
+  } | null
   latest: Sample | null
   today_bytes?: number | null
   stale: boolean
@@ -95,6 +101,8 @@ export interface PanelSettings {
   alert_duration_seconds: number
   sample_interval_seconds: number
   timezone: string
+  traffic_display: 'remain' | 'used'
+  traffic_pace: 'on' | 'off'
   smtp_pass_set: boolean  // 只读派生态：是否已存密码（密码本身永不回传）
 }
 

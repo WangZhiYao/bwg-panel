@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PowerAction, ServerSummary } from '../types'
-import { daysUntil, humanBytes, pct, statusLabel } from '../format'
+import { daysUntil, etaText, humanBytes, paceLabel, pct, statusLabel } from '../format'
 import ResourceBar from './ResourceBar.vue'
 import Icon from './Icon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -9,7 +9,16 @@ import SnapshotMenu from './SnapshotMenu.vue'
 import { ApiError, authDisabled, powerServer } from '../api'
 import { toast } from '../toast'
 
-const props = defineProps<{ server: ServerSummary; todayBytes: number | null; refreshing?: boolean }>()
+const props = withDefaults(defineProps<{
+  server: ServerSummary
+  todayBytes: number | null
+  refreshing?: boolean
+  trafficDisplay?: 'remain' | 'used'
+  trafficPace?: 'on' | 'off'
+}>(), {
+  trafficDisplay: 'remain',
+  trafficPace: 'on',
+})
 const emit = defineEmits<{ refresh: []; opdone: [server: ServerSummary | null] }>()
 
 const s = computed(() => props.server)
@@ -32,12 +41,56 @@ const meterPct = computed(() => {
   if (s.value.traffic.used && trafficPct.value === 0) return 1.5
   return Math.min(100, trafficPct.value)
 })
-const remainText = computed(() => {
-  if (s.value.traffic.used === null || s.value.traffic.quota <= 0) return '--'
-  const r = Math.max(0, 100 - Math.min(100, (s.value.traffic.used / s.value.traffic.quota) * 100))
-  if (r >= 99) return `${Math.floor(r * 10) / 10}%`
-  if (r > 0 && r < 1) return `${r.toFixed(1)}%`
-  return `${Math.round(r)}%`
+const queryFailed = computed(() => !latest.value || !latest.value.status)
+
+// 取整口径：色档与文案共用同一数值，避免「显示 20% 但仍是橙色」的不一致
+function roundedPct(p: number): number {
+  if (p >= 99) return Math.floor(p * 10) / 10
+  if (p > 0 && p < 1) return Number(p.toFixed(1))
+  return Math.round(p)
+}
+
+const remainPct = computed(() => {
+  if (s.value.traffic.used === null || s.value.traffic.quota <= 0) return null
+  return Math.max(0, 100 - Math.min(100, (s.value.traffic.used / s.value.traffic.quota) * 100))
+})
+const usedPct = computed(() => {
+  if (s.value.traffic.used === null || s.value.traffic.quota <= 0) return null
+  return Math.min(100, (s.value.traffic.used / s.value.traffic.quota) * 100)
+})
+const remainDisp = computed(() => remainPct.value === null ? null : roundedPct(remainPct.value))
+const quotaTone = computed<'ok' | 'warn' | 'bad' | null>(() => {
+  if (queryFailed.value) return 'bad'
+  if (remainDisp.value === null) return null
+  if (remainDisp.value <= 0) return 'bad'
+  if (remainDisp.value < 20) return 'warn'
+  return 'ok'
+})
+const quotaText = computed(() => {
+  if (queryFailed.value) return '额度查询失败'
+  if (remainPct.value === null) return '--'
+  if (remainDisp.value! <= 0) return '已用完'
+  const prefix = props.trafficDisplay === 'used' ? '已用' : '剩余'
+  const n = roundedPct(props.trafficDisplay === 'used' ? usedPct.value! : remainPct.value)
+  return `${prefix} ${n}%`
+})
+
+const paceBadge = computed(() => {
+  if (props.trafficPace !== 'on' || queryFailed.value) return null
+  if (s.value.traffic.quota <= 0) return null
+  const p = s.value.pace
+  if (!p) return null
+  const startedMs = Date.now() - new Date(p.cycle_start).getTime()
+  // 周期刚开始且用量可忽略（≤10%）才视为宽裕；开局就用掉大头的仍按四档判定（eta 未出只是不显示估算）
+  const justStarted = !Number.isNaN(startedMs) && startedMs < 2 * 3600_000
+    && p.eta_seconds == null && p.used_pct <= 10
+  const info = justStarted ? { label: '宽裕', tone: 'ok' as const } : paceLabel(p.used_pct, p.elapsed_pct)
+  const eta = (info.label === '偏快' || info.label === '极快') ? etaText(p.eta_seconds) : ''
+  return {
+    text: eta ? `${info.label} ${eta} 用完` : info.label,
+    tone: info.tone,
+    title: `时间进度 ${Math.round(p.elapsed_pct)}% · 已用 ${Math.round(p.used_pct)}%`,
+  }
 })
 
 async function copyIp() {
@@ -140,12 +193,20 @@ async function runPower(action: PowerAction, confirmName?: string) {
           <span class="traffic-used num">{{ humanBytes(s.traffic.used) }}</span>
           <span class="traffic-quota num">/ {{ s.traffic.quota > 0 ? humanBytes(s.traffic.quota) : '未知' }}</span>
         </div>
-        <div class="traffic-remain">剩余 <b class="num">{{ remainText }}</b></div>
+        <div class="traffic-remain" :class="quotaTone && `tone-${quotaTone}`">{{ quotaText }}</div>
       </div>
       <div class="meter"><div class="meter-fill" :style="{ width: meterPct + '%' }" /></div>
       <div class="traffic-facts">
         <span>今日已用 <b class="num">{{ todayBytes === null ? '--' : humanBytes(todayBytes) }}</b></span>
-        <span>{{ daysUntil(s.traffic.next_reset) || '重置时间未知' }}</span>
+        <span class="facts-tail">
+          <span
+            v-if="paceBadge"
+            class="pace"
+            :class="'tone-' + paceBadge.tone"
+            :title="paceBadge.title"
+          >{{ paceBadge.text }}</span>
+          <span>{{ daysUntil(s.traffic.next_reset) || '重置时间未知' }}</span>
+        </span>
       </div>
     </div>
 
@@ -232,15 +293,25 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
 .traffic-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .traffic-used { font-size: 26px; font-weight: 500; letter-spacing: -0.04em; line-height: 1.1; color: var(--primary-deep); }
 .traffic-quota { font-size: 11.5px; color: rgb(23 78 166 / 0.68); margin-left: 6px; }
-.traffic-remain { font-size: 11.5px; color: rgb(23 78 166 / 0.68); white-space: nowrap; }
-.traffic-remain b { font-weight: 500; color: var(--primary-deep); }
+.traffic-remain { font-size: 11.5px; color: rgb(23 78 166 / 0.68); white-space: nowrap; font-weight: 500; }
+.traffic-remain.tone-ok { color: var(--ok); }
+.traffic-remain.tone-warn { color: var(--warn); }
+.traffic-remain.tone-bad { color: var(--danger); }
 .meter { height: 7px; margin-top: 12px; background: rgb(26 115 232 / 0.18); border-radius: 99px; overflow: hidden; }
 .meter-fill { height: 100%; border-radius: 99px; background: var(--primary); transition: width 0.4s ease; }
 .traffic-facts {
-  display: flex; justify-content: space-between; gap: 10px;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
   margin-top: 10px; color: rgb(23 78 166 / 0.68); font-size: 11px;
 }
 .traffic-facts b { color: var(--primary-deep); font-weight: 500; }
+.facts-tail { display: flex; align-items: center; gap: 8px; }
+.pace {
+  display: inline-flex; align-items: center; font-weight: 550; font-size: 10.5px;
+  padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+}
+.pace.tone-ok { background: var(--ok-bg); color: var(--ok); }
+.pace.tone-warn { background: var(--warn-bg); color: var(--warn); }
+.pace.tone-bad { background: var(--danger-bg); color: var(--danger); }
 .resources { padding: 16px 2px 2px; display: flex; flex-direction: column; gap: 10px; }
 .load-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--ink-2); }
 .load-row b { color: var(--ink); font-weight: 500; }

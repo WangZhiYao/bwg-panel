@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from app import models
 
 
@@ -53,6 +55,35 @@ def test_summary_shape_with_sample(client):
     assert s["traffic"] == {"used": 500, "quota": 0, "next_reset": None}
     assert s["latest"]["data_counter"] == 500
     assert s["stale"] is True  # 采样时间是很久以前
+    assert s["pace"] is None  # quota=0 且无 next_reset
+
+
+def test_summary_includes_pace_with_cycle_data(client):
+    login(client)
+    db = client.app.state.state.db
+    models.create_server(db, name="A", veid="1", api_key="k")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    next_reset = now + timedelta(days=15)
+    models.update_server(db, 1, profile={
+        "plan_monthly_data": 1000,
+        "monthly_data_multiplier": 1.0,
+        "data_next_reset": next_reset.isoformat(timespec="seconds"),
+    })
+    models.insert_sample(
+        db, server_id=1,
+        ts=(now - timedelta(hours=3)).isoformat(timespec="seconds"),
+        status="running", data_counter=100,
+    )
+    models.insert_sample(
+        db, server_id=1,
+        ts=now.isoformat(timespec="seconds"),
+        status="running", data_counter=400,
+    )
+    s = client.get("/api/servers").json()[0]
+    assert s["pace"] is not None
+    assert s["pace"]["used_pct"] == 40.0
+    assert s["pace"]["eta_seconds"] is not None
+    assert s["pace"]["cycle_start"]
 
 
 def test_patch_validations(client):
