@@ -85,14 +85,15 @@ describe('me() 与 auth_disabled', () => {
     expect(authDisabled.value).toBe(true)
   })
 
-  it('登录成功后的缓存命中带 auth_disabled: false 且不请求 /me', async () => {
-    const fn = mockFetch(200, { ok: true })
+  it('登录成功后下次 me() 请求真实 /api/auth/me，不用默认缓存冒充', async () => {
+    mockFetch(200, { ok: true })
     await login('secret')
+    const fn = mockFetch(200, { user: 'admin', auth_disabled: true })
     const r = await me()
-    expect(r).toEqual({ user: 'admin', auth_disabled: false })
     expect(fn).toHaveBeenCalledTimes(1)
-    expect(fn.mock.calls[0][0]).toBe('/api/auth/login')
-    expect(authDisabled.value).toBe(false)
+    expect(fn.mock.calls[0][0]).toBe('/api/auth/me')
+    expect(r).toEqual({ user: 'admin', auth_disabled: true })
+    expect(authDisabled.value).toBe(true)
   })
 
   it('401 响应把 authDisabled 重置为 false 并失效缓存', async () => {

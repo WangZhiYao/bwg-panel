@@ -21,6 +21,8 @@ def test_crud_flow(client):
     body = r.json()
     assert body["name"] == "VPS-A"
     assert "api_key" not in body  # 凭证不回显（规格 §9）
+    assert body["collect_failures"] == 0
+    assert body["latest"] is None
 
     r = client.get("/api/servers")
     assert [s["name"] for s in r.json()] == ["VPS-A"]
@@ -56,6 +58,7 @@ def test_summary_shape_with_sample(client):
     assert s["latest"]["data_counter"] == 500
     assert s["stale"] is True  # 采样时间是很久以前
     assert s["pace"] is None  # quota=0 且无 next_reset
+    assert s["collect_failures"] == 0
 
 
 def test_summary_includes_pace_with_cycle_data(client):
@@ -84,6 +87,15 @@ def test_summary_includes_pace_with_cycle_data(client):
     assert s["pace"]["used_pct"] == 40.0
     assert s["pace"]["eta_seconds"] is not None
     assert s["pace"]["cycle_start"]
+
+
+def test_summary_includes_collect_failures(client):
+    login(client)
+    models.create_server(client.app.state.state.db, name="A", veid="1", api_key="k")
+    client.app.state.state.consecutive_failures[1] = 3
+    s = client.get("/api/servers").json()[0]
+    assert s["collect_failures"] == 3
+    assert s["latest"] is None
 
 
 def test_patch_validations(client):

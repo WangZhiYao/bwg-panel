@@ -22,6 +22,7 @@ export interface ServerSummary {
   } | null
   latest: Sample | null
   today_bytes?: number | null
+  collect_failures: number
   stale: boolean
 }
 

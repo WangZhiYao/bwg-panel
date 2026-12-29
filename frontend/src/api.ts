@@ -60,7 +60,8 @@ export async function me() {
 }
 export async function login(password: string) {
   const r = await request<{ ok: boolean }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ password }) })
-  authedAt = Date.now()
+  // 清掉默认 cachedMe，避免 30s 窗口内把 {auth_disabled:false} 冒充成 /me 结果
+  resetAuthState()
   return r
 }
 export async function logout() {
