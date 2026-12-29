@@ -23,6 +23,9 @@ frontend/.vscode
 backend/tests
 backend/data
 backend/.env
+
+# 根目录 compose .env（可能含 ADMIN_PASSWORD）
+.env
 backend/.gitignore
 backend/pytest.ini
 
