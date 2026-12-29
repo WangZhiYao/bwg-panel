@@ -65,6 +65,7 @@ def public_server(state: AppState, server: dict, tz_name: str | None = None) -> 
         "latest": latest,
         "today_bytes": models.today_usage(state.db, server["id"], tz_name),
         "stale": stale,
+        "collect_failures": state.consecutive_failures.get(server["id"], 0),
     }
 
 

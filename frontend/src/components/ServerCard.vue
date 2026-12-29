@@ -41,7 +41,9 @@ const meterPct = computed(() => {
   if (s.value.traffic.used && trafficPct.value === 0) return 1.5
   return Math.min(100, trafficPct.value)
 })
-const queryFailed = computed(() => !latest.value || !latest.value.status)
+const queryFailed = computed(() =>
+  (s.value.collect_failures ?? 0) > 0 || Boolean(latest.value && !latest.value.status),
+)
 
 // 取整口径：色档与文案共用同一数值，避免「显示 20% 但仍是橙色」的不一致
 function roundedPct(p: number): number {
@@ -81,9 +83,9 @@ const paceBadge = computed(() => {
   const p = s.value.pace
   if (!p) return null
   const startedMs = Date.now() - new Date(p.cycle_start).getTime()
-  // 周期刚开始且用量可忽略（≤10%）才视为宽裕；开局就用掉大头的仍按四档判定（eta 未出只是不显示估算）
+  // 周期刚开始且用量可忽略（used_pct ≤ 0.5）才视为宽裕；开局爆发仍按四档判定（eta 未出只是不显示估算）
   const justStarted = !Number.isNaN(startedMs) && startedMs < 2 * 3600_000
-    && p.eta_seconds == null && p.used_pct <= 10
+    && p.eta_seconds == null && p.used_pct <= 0.5
   const info = justStarted ? { label: '宽裕', tone: 'ok' as const } : paceLabel(p.used_pct, p.elapsed_pct)
   const eta = (info.label === '偏快' || info.label === '极快') ? etaText(p.eta_seconds) : ''
   return {

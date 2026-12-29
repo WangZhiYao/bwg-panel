@@ -23,6 +23,7 @@ const server: ServerSummary = {
     swap_available_kb: 250_000, swap_total_kb: 262_144, load_average: 0.24, cpu_throttled: 0,
     disk_throttled: 0,
   },
+  collect_failures: 0,
   stale: false,
 }
 
@@ -146,8 +147,29 @@ describe('额度显示与消耗节奏', () => {
     expect(w.find('.traffic-remain').classes()).not.toContain('tone-warn')
   })
 
-  it('latest 缺失显示额度查询失败', () => {
-    const w = mount(ServerCard, { props: { server: { ...server, latest: null }, todayBytes: null } })
+  it('latest 缺失且无失败信号显示 --（不显示额度查询失败）', () => {
+    const empty = {
+      ...server,
+      latest: null,
+      collect_failures: 0,
+      traffic: { used: null, quota: 0, next_reset: null },
+    }
+    const w = mount(ServerCard, { props: { server: empty, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('--')
+    expect(w.find('.traffic-remain').classes()).not.toContain('tone-bad')
+  })
+
+  it('collect_failures > 0 显示额度查询失败', () => {
+    const failed = { ...server, latest: null, collect_failures: 2, traffic: { used: null, quota: 0, next_reset: null } }
+    const w = mount(ServerCard, { props: { server: failed, todayBytes: null } })
+    expect(w.find('.traffic-remain').text()).toBe('额度查询失败')
+    expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
+  })
+
+  it('曾有样本但现在连续失败仍显示额度查询失败', () => {
+    // 采样失败不落库：latest 仍是上次成功样本（running、有字节数），失败只累计内存计数
+    const failing = { ...server, collect_failures: 1 }
+    const w = mount(ServerCard, { props: { server: failing, todayBytes: null } })
     expect(w.find('.traffic-remain').text()).toBe('额度查询失败')
     expect(w.find('.traffic-remain').classes()).toContain('tone-bad')
   })
@@ -180,15 +202,23 @@ describe('额度显示与消耗节奏', () => {
     expect(off.find('.pace').exists()).toBe(false)
   })
 
-  it('周期刚开始且用量可忽略 → 宽裕；开局用掉大头 → 仍按四档判定', () => {
+  it('周期刚开始且用量可忽略 → 宽裕；开局爆发仍按四档判定', () => {
     const cycleStart = new Date(Date.now() - 3600_000).toISOString()   // 1 小时前开始
     const mild = {
       ...server,
-      pace: { cycle_start: cycleStart, elapsed_pct: 0.1, used_pct: 5, eta_seconds: null },
+      pace: { cycle_start: cycleStart, elapsed_pct: 0.1, used_pct: 0.5, eta_seconds: null },
     }
     const mildW = mount(ServerCard, { props: { server: mild, todayBytes: null } })
     expect(mildW.find('.pace').text()).toBe('宽裕')
     expect(mildW.find('.pace').classes()).toContain('tone-ok')
+
+    const burst = {
+      ...server,
+      pace: { cycle_start: cycleStart, elapsed_pct: 0.28, used_pct: 10, eta_seconds: null },
+    }
+    const burstW = mount(ServerCard, { props: { server: burst, todayBytes: null } })
+    expect(burstW.find('.pace').text()).toBe('偏快')   // 2h 烧 10% 不再豁免成宽裕
+    expect(burstW.find('.pace').classes()).toContain('tone-warn')
 
     const hot = {
       ...server,

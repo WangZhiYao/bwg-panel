@@ -112,8 +112,12 @@ describe('paceLabel（消耗节奏四档，边界 10/20）', () => {
     expect(paceLabel(70, 50)).toEqual({ label: '偏快', tone: 'warn' })     // used == elapsed+20
     expect(paceLabel(70.01, 50)).toEqual({ label: '极快', tone: 'bad' })
   })
-  it('周期起点 elapsed=0 → 宽裕', () => {
+  it('周期起点 elapsed=0 且用量可忽略 → 宽裕；超过上限按四档', () => {
     expect(paceLabel(0, 0)).toEqual({ label: '宽裕', tone: 'ok' })
+    expect(paceLabel(0.5, 0)).toEqual({ label: '宽裕', tone: 'ok' })
+    expect(paceLabel(0.51, 0)).toEqual({ label: '偏快', tone: 'warn' })
+    expect(paceLabel(10, 0)).toEqual({ label: '偏快', tone: 'warn' })
+    expect(paceLabel(20.01, 0)).toEqual({ label: '极快', tone: 'bad' })
   })
 })
 

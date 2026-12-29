@@ -107,7 +107,7 @@ export function opsActionLabel(a: string): string {
 export type PaceTone = 'ok' | 'warn' | 'bad'
 
 export function paceLabel(usedPct: number, elapsedPct: number): { label: string; tone: PaceTone } {
-  if (elapsedPct <= 0) return { label: '宽裕', tone: 'ok' }
+  if (elapsedPct <= 0 && usedPct <= 0.5) return { label: '宽裕', tone: 'ok' }
   if (usedPct <= elapsedPct - 10) return { label: '宽裕', tone: 'ok' }
   if (usedPct <= elapsedPct) return { label: '正常', tone: 'ok' }
   if (usedPct <= elapsedPct + 20) return { label: '偏快', tone: 'warn' }
