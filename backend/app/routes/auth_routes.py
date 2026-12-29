@@ -46,5 +46,5 @@ async def logout():
 
 
 @router.get("/me", dependencies=[Depends(require_auth)])
-async def me():
-    return {"user": "admin"}
+async def me(state: AppState = Depends(get_state)):
+    return {"user": "admin", "auth_disabled": state.auth_disabled}

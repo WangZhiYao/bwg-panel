@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, copyBackupToSnapshot, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getBackups, getHistory, getServers, getSnapshots, login, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, updateServer } from './api'
+import { ApiError, authDisabled, clearAuthCache, copyBackupToSnapshot, createServer, createSnapshot, deleteServer, deleteSnapshot, getAlerts, getBackups, getHistory, getServers, getSnapshots, login, logout, me, powerServer, putSettings, refreshServer, restoreSnapshot, sendTestEmail, updateServer } from './api'
 
 function mockFetch(status: number, body: unknown) {
   const fn = vi.fn().mockResolvedValue(
@@ -9,7 +9,10 @@ function mockFetch(status: number, body: unknown) {
   return fn
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  clearAuthCache()
+  vi.unstubAllGlobals()
+})
 
 describe('api 封装', () => {
   it('成功返回解析后的 JSON', async () => {
@@ -54,6 +57,73 @@ describe('api 封装', () => {
     const err = await login('x').catch((e) => e)
     expect(err).toBeInstanceOf(TypeError)
     expect(err).not.toBeInstanceOf(ApiError)
+  })
+})
+
+describe('me() 与 auth_disabled', () => {
+  it('解析 /api/auth/me 的 auth_disabled 并写入共享状态', async () => {
+    mockFetch(200, { user: 'admin', auth_disabled: true })
+    const r = await me()
+    expect(r).toEqual({ user: 'admin', auth_disabled: true })
+    expect(authDisabled.value).toBe(true)
+  })
+
+  it('缺省字段时共享状态为 false', async () => {
+    mockFetch(200, { user: 'admin' })
+    const r = await me()
+    expect(r).toEqual({ user: 'admin', auth_disabled: false })
+    expect(authDisabled.value).toBe(false)
+  })
+
+  it('30s 缓存命中仍返回同一 auth_disabled 且不重复请求', async () => {
+    const fn = mockFetch(200, { user: 'admin', auth_disabled: true })
+    await me()
+    const r2 = await me()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(fn.mock.calls[0][0]).toBe('/api/auth/me')
+    expect(r2).toEqual({ user: 'admin', auth_disabled: true })
+    expect(authDisabled.value).toBe(true)
+  })
+
+  it('登录成功后的缓存命中带 auth_disabled: false 且不请求 /me', async () => {
+    const fn = mockFetch(200, { ok: true })
+    await login('secret')
+    const r = await me()
+    expect(r).toEqual({ user: 'admin', auth_disabled: false })
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(fn.mock.calls[0][0]).toBe('/api/auth/login')
+    expect(authDisabled.value).toBe(false)
+  })
+
+  it('401 响应把 authDisabled 重置为 false 并失效缓存', async () => {
+    mockFetch(200, { user: 'admin', auth_disabled: true })
+    await me()
+    expect(authDisabled.value).toBe(true)
+    mockFetch(401, { error: 'unauthorized', message: '未登录或会话过期' })
+    await expect(getServers()).rejects.toThrow(ApiError)
+    expect(authDisabled.value).toBe(false)
+    // 缓存已失效：再次 me() 会重新请求
+    const fn = mockFetch(200, { user: 'admin', auth_disabled: true })
+    await me()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(authDisabled.value).toBe(true)
+  })
+
+  it('logout 后 authDisabled 重置为 false', async () => {
+    mockFetch(200, { user: 'admin', auth_disabled: true })
+    await me()
+    expect(authDisabled.value).toBe(true)
+    mockFetch(200, { ok: true })
+    await logout()
+    expect(authDisabled.value).toBe(false)
+  })
+
+  it('clearAuthCache 把 authDisabled 重置为 false', async () => {
+    mockFetch(200, { user: 'admin', auth_disabled: true })
+    await me()
+    expect(authDisabled.value).toBe(true)
+    clearAuthCache()
+    expect(authDisabled.value).toBe(false)
   })
 })
 

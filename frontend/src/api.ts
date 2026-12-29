@@ -3,12 +3,25 @@ export class ApiError extends Error {
   constructor(code: string, message: string) { super(message); this.code = code }
 }
 
+import { ref } from 'vue'
 import type { AlertRow, BackupRow, HistoryRange, HistoryResult, Meta, OpsLogRow, PanelSettings, PowerAction, ServerSummary, SettingsUpdate, Snapshot } from './types'
+
+type MeInfo = { user: string; auth_disabled: boolean }
 
 const AUTH_CACHE_MS = 30_000
 let authedAt = 0
+let cachedMe: MeInfo = { user: 'admin', auth_disabled: false }
 
-export function clearAuthCache() { authedAt = 0 }
+/** 免鉴权模式标志；由 me() 写入，组件共享，勿各自再请求 /me。 */
+export const authDisabled = ref(false)
+
+function resetAuthState() {
+  authedAt = 0
+  cachedMe = { user: 'admin', auth_disabled: false }
+  authDisabled.value = false
+}
+
+export function clearAuthCache() { resetAuthState() }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
@@ -20,7 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const data = await resp.json().catch(() => ({ error: 'bad_response', message: '响应解析失败' }))
   if (!resp.ok) {
     if (resp.status === 401) {
-      authedAt = 0
+      resetAuthState()
       // 会话过期：通知 App 跳回登录页（登录接口本身的 401 不触发）
       if (
         path !== '/api/auth/login'
@@ -38,10 +51,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function me() {
   // 应用内切换页面复用 30s 内的登录态结果，避免每次导航都被 /api/auth/me 阻塞
-  if (authedAt && Date.now() - authedAt < AUTH_CACHE_MS) return { user: 'admin' }
-  const r = await request<{ user: string }>('/api/auth/me')
+  if (authedAt && Date.now() - authedAt < AUTH_CACHE_MS) return cachedMe
+  const r = await request<{ user: string; auth_disabled?: boolean }>('/api/auth/me')
   authedAt = Date.now()
-  return r
+  cachedMe = { user: r.user, auth_disabled: Boolean(r.auth_disabled) }
+  authDisabled.value = cachedMe.auth_disabled
+  return cachedMe
 }
 export async function login(password: string) {
   const r = await request<{ ok: boolean }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ password }) })
@@ -52,7 +67,7 @@ export async function logout() {
   try {
     return await request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' })
   } finally {
-    authedAt = 0
+    resetAuthState()
   }
 }
 export async function getServers() { return request<ServerSummary[]>('/api/servers') }

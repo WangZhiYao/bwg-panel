@@ -6,7 +6,7 @@ import ResourceBar from './ResourceBar.vue'
 import Icon from './Icon.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import SnapshotMenu from './SnapshotMenu.vue'
-import { ApiError, powerServer } from '../api'
+import { ApiError, authDisabled, powerServer } from '../api'
 import { toast } from '../toast'
 
 const props = defineProps<{ server: ServerSummary; todayBytes: number | null; refreshing?: boolean }>()
@@ -163,9 +163,9 @@ async function runPower(action: PowerAction, confirmName?: string) {
     </section>
 
     <footer class="actions">
-      <button class="action" :disabled="opBusy !== null" @click="askRestart">重启</button>
-      <button class="action" :disabled="opBusy !== null" @click="askPower">{{ statusOk ? '关机' : '开机' }}</button>
-      <button class="action" :class="{ active: snapshotOpen }" :disabled="opBusy !== null" @click="snapshotOpen = true">
+      <button v-if="!authDisabled" class="action" :disabled="opBusy !== null" @click="askRestart">重启</button>
+      <button v-if="!authDisabled" class="action" :disabled="opBusy !== null" @click="askPower">{{ statusOk ? '关机' : '开机' }}</button>
+      <button v-if="!authDisabled" class="action" :class="{ active: snapshotOpen }" :disabled="opBusy !== null" @click="snapshotOpen = true">
         快照 <Icon name="chevron-down" :size="13" class="chev" />
       </button>
       <button class="solid" :disabled="props.refreshing" @click="$emit('refresh')">
