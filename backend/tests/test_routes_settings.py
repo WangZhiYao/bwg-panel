@@ -25,7 +25,8 @@ def test_get_settings_defaults_without_password(client):
     assert "smtp_pass" not in body  # 永不回传
     assert body["smtp_pass_set"] is False
     assert body["bark_server"] == "https://api.day.app"
-    assert body["bark_key"] == ""
+    assert "bark_key" not in body
+    assert body["bark_key_set"] is False
     assert body["bark_group"] == "bwg-panel"
     assert body["bark_level"] == ""
     assert body["traffic_display"] == "remain"
@@ -155,11 +156,41 @@ def test_put_settings_bark_validation(client):
     assert r.status_code == 200
     body = r.json()
     assert body["bark_server"] == "https://bark.example.com"
-    assert body["bark_key"] == "k"
+    assert "bark_key" not in body
+    assert body["bark_key_set"] is True
     assert body["bark_group"] == "g"
     assert body["bark_level"] == "timeSensitive"
+    db = client.app.state.state.db
+    assert models.get_setting(db, "bark_key") == "k"
     r2 = client.put("/api/settings", json={"bark_server": "", "bark_level": ""})
     assert r2.status_code == 200
+
+
+def test_put_settings_bark_key_three_state(client):
+    """省略=保留；显式空串/null=清除；非空=trim 后更新。"""
+    login(client)
+    db = client.app.state.state.db
+    r = client.put("/api/settings", json={"bark_key": " secret "})
+    assert r.status_code == 200
+    assert "bark_key" not in r.json()
+    assert r.json()["bark_key_set"] is True
+    assert models.get_setting(db, "bark_key") == "secret"
+
+    r2 = client.put("/api/settings", json={"bark_group": "alerts"})
+    assert r2.status_code == 200
+    assert models.get_setting(db, "bark_key") == "secret"
+    assert r2.json()["bark_key_set"] is True
+
+    r3 = client.put("/api/settings", json={"bark_key": ""})
+    assert r3.status_code == 200
+    assert models.get_setting(db, "bark_key") == ""
+    assert r3.json()["bark_key_set"] is False
+
+    models.set_setting(db, "bark_key", "again")
+    r4 = client.put("/api/settings", json={"bark_key": None})
+    assert r4.status_code == 200
+    assert models.get_setting(db, "bark_key") == ""
+    assert client.get("/api/settings").json()["bark_key_set"] is False
 
 
 def test_test_bark_requires_config(client):

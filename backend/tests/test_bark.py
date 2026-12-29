@@ -1,4 +1,5 @@
 import json
+import socket
 import urllib.error
 import urllib.request
 
@@ -35,6 +36,27 @@ class _FakeResp:
 
     def read(self):
         return b'{"code":200}'
+
+
+def _addrinfo(*ips):
+    out = []
+    for ip in ips:
+        if ":" in ip:
+            out.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, 443, 0, 0)))
+        else:
+            out.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)))
+    return out
+
+
+def _patch_outbound(monkeypatch, open_fn, ips=("1.1.1.1",)):
+    """mock DNS + opener.open，不发真实网络。"""
+    monkeypatch.setattr(bark.socket, "getaddrinfo", lambda *a, **k: _addrinfo(*ips))
+
+    class _Opener:
+        def open(self, req, timeout=None):
+            return open_fn(req, timeout=timeout)
+
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *a, **k: _Opener())
 
 
 def test_load_bark_settings_unconfigured(db):
@@ -96,7 +118,7 @@ async def test_send_bark_2xx_success(db, monkeypatch):
         captured["timeout"] = timeout
         return _FakeResp(200)
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "标题", "正文") is True
     assert captured["url"] == "https://api.day.app/devicekey"
     assert captured["data"] == {
@@ -115,7 +137,7 @@ async def test_send_bark_omits_empty_level(db, monkeypatch):
         captured["data"] = json.loads(req.data.decode("utf-8"))
         return _FakeResp(204)
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "t", "b") is True
     assert "level" not in captured["data"]
 
@@ -128,7 +150,7 @@ async def test_send_bark_strips_server_slash(db, monkeypatch):
         captured["url"] = req.full_url
         return _FakeResp(200)
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "t", "b") is True
     assert captured["url"] == "https://bark.example.com/devicekey"
 
@@ -141,7 +163,7 @@ async def test_send_bark_non_2xx_retries_then_false(db, monkeypatch):
         calls["n"] += 1
         raise urllib.error.HTTPError(req.full_url, 500, "err", hdrs=None, fp=None)
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "t", "b") is False
     assert calls["n"] == 2
 
@@ -156,6 +178,116 @@ async def test_send_bark_retries_once_then_succeeds(db, monkeypatch):
             raise OSError("boom")
         return _FakeResp(200)
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "t", "b") is True
     assert calls["n"] == 2
+
+
+_BLOCKED_IPS = [
+    "127.0.0.1", "::1",
+    "169.254.12.34", "fe80::1",
+    "0.0.0.0", "::",
+    "::ffff:127.0.0.1", "::ffff:169.254.1.1",  # IPv4-mapped：换算成 IPv4 后仍须拒绝
+]
+
+
+def _settings():
+    return {"server": "https://bark.example.com", "key": "k", "group": "g"}
+
+
+@pytest.mark.parametrize("ip", _BLOCKED_IPS, ids=[
+    "v4_loopback", "v6_loopback",
+    "v4_linklocal", "v6_linklocal",
+    "v4_unspecified", "v6_unspecified",
+    "v4_mapped_loopback", "v4_mapped_linklocal",
+])
+def test_send_sync_rejects_blocked_addresses(monkeypatch, ip):
+    opened = {"n": 0}
+
+    def fake_open(req, timeout=None):
+        opened["n"] += 1
+        return _FakeResp(200)
+
+    _patch_outbound(monkeypatch, fake_open, ips=(ip,))
+    with pytest.raises(RuntimeError, match="目标地址不允许") as ei:
+        bark.send_sync(_settings(), "t", "b")
+    msg = str(ei.value)
+    assert "bark.example.com" not in msg
+    assert ip not in msg
+    assert opened["n"] == 0
+
+
+def test_send_sync_allows_lan_private(monkeypatch):
+    captured = {}
+
+    def fake_open(req, timeout=None):
+        captured["ok"] = True
+        return _FakeResp(200)
+
+    _patch_outbound(monkeypatch, fake_open, ips=("192.168.1.10",))
+    bark.send_sync(_settings(), "t", "b")
+    assert captured["ok"] is True
+
+
+def test_send_sync_allows_10_subnet(monkeypatch):
+    captured = {}
+
+    def fake_open(req, timeout=None):
+        captured["ok"] = True
+        return _FakeResp(200)
+
+    _patch_outbound(monkeypatch, fake_open, ips=("10.0.0.8",))
+    bark.send_sync(_settings(), "t", "b")
+    assert captured["ok"] is True
+
+
+def test_send_sync_rejects_if_any_address_blocked(monkeypatch):
+    opened = {"n": 0}
+
+    def fake_open(req, timeout=None):
+        opened["n"] += 1
+        return _FakeResp(200)
+
+    _patch_outbound(monkeypatch, fake_open, ips=("192.168.1.10", "127.0.0.1"))
+    with pytest.raises(RuntimeError, match="目标地址不允许"):
+        bark.send_sync(_settings(), "t", "b")
+    assert opened["n"] == 0
+
+
+def test_send_sync_resolve_failure(monkeypatch):
+    def boom(*a, **k):
+        raise socket.gaierror("fail")
+
+    monkeypatch.setattr(bark.socket, "getaddrinfo", boom)
+    with pytest.raises(RuntimeError, match="无法解析目标主机") as ei:
+        bark.send_sync(_settings(), "t", "b")
+    assert "bark.example.com" not in str(ei.value)
+
+
+def test_no_redirect_handler_returns_none():
+    handler = bark._NoRedirectHandler()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "http://evil") is None
+
+
+def test_send_sync_rejects_redirect(monkeypatch):
+    def fake_open(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 302, "Found", hdrs=None, fp=None)
+
+    seen = {}
+
+    def fake_build(*handlers, **kw):
+        seen["handlers"] = handlers
+
+        class _Opener:
+            def open(self, req, timeout=None):
+                return fake_open(req, timeout=timeout)
+
+        return _Opener()
+
+    monkeypatch.setattr(bark.socket, "getaddrinfo", lambda *a, **k: _addrinfo("192.168.1.10"))
+    monkeypatch.setattr(urllib.request, "build_opener", fake_build)
+    with pytest.raises(RuntimeError, match="HTTP 302") as ei:
+        bark.send_sync(_settings(), "t", "b")
+    assert "bark.example.com" not in str(ei.value)
+    assert any(h is bark._NoRedirectHandler or isinstance(h, bark._NoRedirectHandler)
+               for h in seen["handlers"])

@@ -20,7 +20,7 @@
 - 在面板中执行开机、关机、重启、强制结束（kill）及快照的创建、删除、恢复，快照展示自动清理倒计时并可一键设为永久保留；查看 KiwiVM 每日自动备份并可一键转为快照长期保留；kill 与快照恢复需输入服务器昵称二次确认，所有操作记入审计日志，可在「日志」页按服务器筛选回溯
 - 告警覆盖掉线（5 分钟去抖）、流量超阈值（默认 80% / 95%，可配置）、CPU 节流、磁盘 I/O 节流、IP 遭 (D)DoS 攻击被 nullroute、采集异常及通知通道故障；告警经邮件（SMTP）与 Bark 推送（配置 Bark 后替代邮件）并在面板高亮，保留历史记录，恢复时补发恢复通知
 - KiwiVM API 按点数计费，因此采样默认 5 分钟一轮、手动刷新 60 秒内去重；点数余量常驻页脚显示，低水位时自动暂停即时刷新
-- veid 与 api_key 仅存储于后端，不下发至浏览器；采用单用户认证，密码以 bcrypt 哈希存储，Cookie 会话带签名（有效期 7 天），登录限速为每 IP 每分钟 5 次
+- api_key 仅存储于后端、永不下发至浏览器（veid 会回显，用于设置页展示与录入核对）；采用单用户认证，密码以 bcrypt 哈希存储，Cookie 会话带签名（有效期 7 天），登录限速为每 IP 每分钟 5 次
 - `--mock` 离线演示模式内置两台模拟服务器（数据随时间演化），不消耗 API 点数即可体验全部功能
 
 ## 界面预览
@@ -86,7 +86,7 @@ docker run -d --name bwg-panel --restart unless-stopped \
 ```
 
 > [!NOTE]
-> 会话签名密钥自动生成并持久化于数据卷（`/data/.secret_key`），重建容器或升级镜像后登录态保持有效；修改管理员密码只需更新 `ADMIN_PASSWORD` 并重启容器。
+> 会话签名密钥自动生成并持久化于数据卷（`/data/.secret_key`），重建容器或升级镜像后登录态保持有效；修改管理员密码只需更新 `ADMIN_PASSWORD` 并重启容器。注意：`docker run` 示例用的是命名卷 `bwg-data`（数据在 Docker 卷里）；compose 部署则是宿主机 `./data` 目录，备份与迁移方式见「数据与备份」。
 
 ### 环境变量
 
@@ -105,19 +105,19 @@ docker run -d --name bwg-panel --restart unless-stopped \
 
 ### 数据与备份
 
-服务器档案、采样历史、告警与设置全部存储于单个 SQLite 文件（卷 `bwg-data`，容器内路径 `/data/panel.db`）。在线安全备份：
+服务器档案、采样历史、告警与设置全部存储于单个 SQLite 文件（compose 目录旁的宿主机 `data/` 目录，容器内路径 `/data/panel.db`；同目录的 `.secret_key` 是会话签名密钥）。在线安全备份：
 
 ```bash
 docker exec bwg-panel python -c "import sqlite3; sqlite3.connect('/data/panel.db').execute(\"VACUUM INTO '/data/backup.db'\")"
 docker cp bwg-panel:/data/backup.db ./backup.db
 ```
 
-迁移到新机器：停止容器，以备份文件替换卷内的 `panel.db`，再启动。
+迁移到新机器：停止容器，用备份文件替换宿主机 `data/` 内的 `panel.db`（连同 `.secret_key` 一起迁移可保留已登录会话与免重置密码），再启动。不要直接复制运行中的 `panel.db`——WAL 未合并时副本可能不完整，用上面的 `VACUUM INTO`。
 
 ### 公网访问
 
 > [!IMPORTANT]
-> 容器映射的 8000 端口为明文 HTTP，仅适用于内网。公网访问应在前端部署 Caddy 或 Nginx 反向代理并启用 HTTPS；面板会识别 `X-Forwarded-Proto: https` 自动启用 Secure Cookie，无需额外配置。
+> 容器映射的 8000 端口为明文 HTTP，仅适用于内网。公网访问应在前端部署 Caddy 或 Nginx 反向代理并启用 HTTPS；面板会识别 `X-Forwarded-Proto: https` 自动启用 Secure Cookie，无需额外配置。compose 默认把端口绑到宿主机全部网卡接口；如需收紧，在 `.env` 设置 `PANEL_BIND=127.0.0.1`（反代场景）或 NAS 的内网 IP（局域网直连场景）。
 >
 > 面板一旦公网可达，务必保持 `AUTH_DISABLED` 未设置（默认关闭）；免鉴权模式仅限完全可信内网。
 

@@ -12,9 +12,11 @@ router = APIRouter(prefix="/api/settings", tags=["settings"],
 
 
 def public_settings(db) -> dict:
-    """DB 值叠加默认（缺省键不落库，读取时补默认）；smtp_pass 永不外泄。"""
+    """DB 值叠加默认（缺省键不落库，读取时补默认）；smtp_pass / bark_key 永不外泄。"""
     out = {key: models.get_setting(db, key, default) for key, default in DEFAULTS.items()}
+    out.pop("bark_key", None)
     out["smtp_pass_set"] = bool(models.get_setting(db, "smtp_pass", ""))  # UI：是否已存密码
+    out["bark_key_set"] = bool(models.get_setting(db, "bark_key", ""))
     return out
 
 
@@ -49,16 +51,18 @@ async def get_settings(state: AppState = Depends(get_state)):
 async def put_settings(body: SettingsBody, state: AppState = Depends(get_state)):
     """部分更新 settings。
 
-    smtp_pass 三态：省略 = 保留；显式空串/null = 清除（切换免认证 SMTP 用）；
+    smtp_pass / bark_key 三态：省略 = 保留；显式空串/null = 清除；
     非空 = 更新。前端表单空白即省略（undefined），界面语义仍是「留空=不修改」。
     """
     updates = body.model_dump(exclude_unset=True)
     current = public_settings(state.db)
 
-    # smtp_pass 三态：省略=保留；显式空串/null=清除（切换免认证 SMTP）；非空=更新。
+    # smtp_pass / bark_key 三态：省略=保留；显式空串/null=清除；非空=更新。
     # 前端表单空白即省略（undefined），界面语义仍是"留空=不修改"。
     if "smtp_pass" in updates and not updates["smtp_pass"]:
         updates["smtp_pass"] = ""
+    if "bark_key" in updates and not updates["bark_key"]:
+        updates["bark_key"] = ""
     updates = {k: v for k, v in updates.items() if v is not None}
 
     warn = updates.get("threshold_warn")

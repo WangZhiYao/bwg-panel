@@ -64,6 +64,10 @@ def load_config(mock: bool = False, env_file: Path | None = None) -> Config:
                             prefix = "\n"
                 with open(env_file, "a", encoding="utf-8") as f:
                     f.write(f"{prefix}SECRET_KEY={secret_key}\n")
+                try:
+                    os.chmod(env_file, 0o600)
+                except OSError:
+                    pass
     admin_password = resolve("ADMIN_PASSWORD") or None
     cookie_secure = (resolve("COOKIE_SECURE") or "").strip().lower() in ("1", "true", "yes", "on")
     auth_disabled = (resolve("AUTH_DISABLED") or "").strip().lower() in ("1", "true", "yes", "on")

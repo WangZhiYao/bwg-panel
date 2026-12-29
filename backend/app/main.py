@@ -98,11 +98,22 @@ def create_app(
                 scheduler = _start_scheduler(state)
             yield
         finally:
-            if scheduler is not None:
-                scheduler.shutdown(wait=False)
             from app.scheduler import alerter as _alerter
-            if _alerter._BG_TASKS:  # 排空在途邮件任务，防 db.close 后写库报错
-                await asyncio.wait(set(_alerter._BG_TASKS), timeout=2)
+            from app.scheduler import sampler as _sampler
+            # AsyncIOExecutor.shutdown 对在途任务一律 cancel（wait=True 无效），先显式
+            # 等待当前采样轮收尾（超时则交由 shutdown 取消），再关调度器。
+            if _sampler._ACTIVE:
+                await asyncio.wait(set(_sampler._ACTIVE), timeout=8)
+            if scheduler is not None:
+                scheduler.shutdown(wait=True)
+            if _alerter._BG_TASKS:  # 排空在途邮件/推送任务，防 db.close 后写库报错
+                # 超时后取消残余任务：to_thread 的线程不受 cancel 影响，但协程停在
+                # await 处不再执行后续 db 写入，可保护已关闭的连接
+                _, still = await asyncio.wait(set(_alerter._BG_TASKS), timeout=8)
+                for t in still:
+                    t.cancel()
+                if still:
+                    await asyncio.wait(still, timeout=1)
             if shared_http is not None:
                 await shared_http.aclose()
             db.close()
@@ -153,7 +164,7 @@ def create_app(
                 content={
                     "error": "frontend_not_built",
                     "message": "前端尚未构建：请执行 cd frontend && npm run build（M2 提供），"
-                               "当前可用 /docs 与 REST API",
+                               "当前仅 REST API 可用",
                 },
             )
 
@@ -248,6 +259,7 @@ def _start_scheduler(state: AppState):
     scheduler.add_job(
         sampler_job, "interval", seconds=interval, id="sampler",
         next_run_time=datetime.now(tz=timezone.utc),  # 启动即先采一轮
+        max_instances=1, coalesce=True, misfire_grace_time=30,
     )
     scheduler.start()
     state.scheduler = scheduler  # M4：settings 修改采样间隔后热生效

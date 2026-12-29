@@ -83,3 +83,79 @@ def test_docs_endpoints_disabled(client):
     assert client.get("/docs").status_code == 404
     assert client.get("/redoc").status_code == 404
     assert client.get("/openapi.json").status_code == 404
+
+
+def test_scheduler_job_params_and_interval_reschedule(tmp_path):
+    """create_app(mock=True, start_scheduler=True) 装配 sampler 任务参数，改间隔后触发器更新。"""
+    from datetime import timedelta
+
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    app = create_app(
+        mock=True, start_scheduler=True,
+        db_path=str(tmp_path / "sched.db"),
+        secret_key="test-secret",
+        admin_password="pass1234",
+    )
+    sched = None
+    with TestClient(app) as c:
+        state = c.app.state.state
+        sched = state.scheduler
+        job = state.scheduler.get_job("sampler")
+        assert job is not None
+        assert job.max_instances == 1
+        assert job.coalesce is True
+        assert job.misfire_grace_time == 30
+        assert job.trigger.interval == timedelta(seconds=300)
+
+        c.post("/api/auth/login", json={"password": "pass1234"})
+        r = c.put("/api/settings", json={"sample_interval_seconds": 120})
+        assert r.status_code == 200
+        job = state.scheduler.get_job("sampler")
+        assert job.trigger.interval == timedelta(seconds=120)
+    # lifespan 退出后调度器应已停干净（shutdown 经 call_soon_threadsafe 投递，短暂等待）
+    if sched is not None:
+        import asyncio as _asyncio
+        import time as _time
+        deadline = _time.monotonic() + 2
+        while sched.running and _time.monotonic() < deadline:
+            _time.sleep(0.05)
+        assert not sched.running
+
+
+def test_lifespan_waits_for_inflight_sampler(tmp_path, monkeypatch):
+    """停机排空：lifespan 须等在途采样轮收尾再关库（AsyncIOExecutor 的 cancel 语义不算等待）。"""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.scheduler import sampler as _sampler
+
+    finished = {"rounds": 0}
+
+    async def slow_sample_all(state):
+        import asyncio
+        task = asyncio.current_task()
+        _sampler._ACTIVE.add(task)
+        try:
+            await asyncio.sleep(0.3)  # 覆盖 TestClient 退出窗口：不等待就会被打断
+            finished["rounds"] += 1
+        finally:
+            _sampler._ACTIVE.discard(task)
+
+    monkeypatch.setattr(_sampler, "sample_all", slow_sample_all)
+    app = create_app(
+        mock=True, start_scheduler=True,
+        db_path=str(tmp_path / "drain.db"),
+        secret_key="test-secret",
+        admin_password="pass1234",
+    )
+    with TestClient(app):
+        # 等启动首轮（next_run_time=now）确实进入在途状态再退出，消除时序竞态
+        import time as _t
+        deadline = _t.monotonic() + 2
+        while not _sampler._ACTIVE and _t.monotonic() < deadline:
+            _t.sleep(0.02)
+        assert _sampler._ACTIVE  # 采样轮在途（0.3s 睡眠中）
+    assert finished["rounds"] >= 1  # lifespan 等到了在途采样轮完成，未被取消

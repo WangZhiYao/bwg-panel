@@ -17,6 +17,7 @@ const testing = ref(false)
 const testingBark = ref(false)
 const servers = ref<ServerSummary[]>([])
 const passSet = ref(false)
+const barkKeySet = ref(false)
 
 const form = reactive({
   smtp_host: '',
@@ -47,7 +48,6 @@ function fillForm(s: PanelSettings) {
   form.smtp_from = s.smtp_from
   form.smtp_to = s.smtp_to.join(', ')
   form.bark_server = s.bark_server
-  form.bark_key = s.bark_key
   form.bark_group = s.bark_group
   form.bark_level = s.bark_level
   form.threshold_warn = Math.round(s.threshold_warn * 100)
@@ -60,6 +60,7 @@ function fillForm(s: PanelSettings) {
   form.traffic_display = s.traffic_display === 'used' ? 'used' : 'remain'
   form.traffic_pace = s.traffic_pace === 'off' ? 'off' : 'on'
   passSet.value = s.smtp_pass_set
+  barkKeySet.value = s.bark_key_set
 }
 
 async function reload() {
@@ -90,7 +91,7 @@ async function save(): Promise<boolean> {
       smtp_from: form.smtp_from.trim(),
       smtp_to: form.smtp_to.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
       bark_server: form.bark_server.trim(),
-      bark_key: form.bark_key.trim(),
+      bark_key: form.bark_key.trim() || undefined,
       bark_group: form.bark_group.trim(),
       bark_level: form.bark_level.trim(),
       threshold_warn: form.threshold_warn / 100,
@@ -105,6 +106,7 @@ async function save(): Promise<boolean> {
     })
     fillForm(s)
     form.smtp_pass = ''
+    form.bark_key = ''
     toast('设置已保存')
     return true
   } catch (e) {
@@ -296,7 +298,7 @@ async function doDelete() {
           <div class="divider" />
           <div class="fields two">
             <label>服务器<input v-model="form.bark_server" placeholder="https://api.day.app" aria-label="Bark 服务器"></label>
-            <label>Device Key<input v-model="form.bark_key" placeholder="设备密钥" aria-label="Bark Device Key"></label>
+            <label>Device Key<input v-model="form.bark_key" type="password" :placeholder="barkKeySet ? '已保存，留空保持不变' : '未设置'" autocomplete="new-password" aria-label="Bark Device Key"></label>
             <label>分组<input v-model="form.bark_group" placeholder="bwg-panel" aria-label="Bark 分组"></label>
             <label>级别
               <select v-model="form.bark_level" aria-label="Bark 级别">

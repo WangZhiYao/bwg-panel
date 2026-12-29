@@ -1,5 +1,6 @@
 """定时采样：成功写 samples + 刷新档案并喂给告警检查；失败计数转 collect_error。"""
 
+import asyncio
 import logging
 import time
 from datetime import datetime, timezone
@@ -11,8 +12,24 @@ from app.scheduler import alerter
 
 logger = logging.getLogger(__name__)
 
+_last_purge_date = None  # UTC date；进程内按日去重，重启后再清一次无害
+
+# 在途采样任务（停机排空用）：AsyncIOExecutor.shutdown 不等待在途任务（一律 cancel），
+# lifespan 须在关库前显式 await 这里的任务。与 alerter._BG_TASKS 同模式。
+_ACTIVE: set[asyncio.Task] = set()
+
 
 async def sample_all(state) -> None:
+    task = asyncio.current_task()
+    if task is not None:
+        _ACTIVE.add(task)
+    try:
+        await _sample_all_inner(state)
+    finally:
+        _ACTIVE.discard(task)
+
+
+async def _sample_all_inner(state) -> None:
     servers = models.list_servers(state.db)
     for server in servers:
         try:
@@ -27,6 +44,11 @@ async def sample_all(state) -> None:
         except Exception:
             logger.exception("点数查询失败")
     await alerter.retry_unnotified(state)  # 每轮末尾补发未通知告警（规格 §8）
+    global _last_purge_date
+    today = datetime.now(timezone.utc).date()
+    if _last_purge_date != today:
+        models.purge_old_samples(state.db)
+        _last_purge_date = today
 
 
 async def sample_one(state, server: dict) -> bool:

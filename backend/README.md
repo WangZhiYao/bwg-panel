@@ -13,8 +13,9 @@ app/
 ├─ auth.py        # 登录、签名 Cookie 会话与登录限速
 ├─ mailer.py      # SMTP 告警邮件
 ├─ bark.py        # Bark 告警推送（配置后替代邮件）
+├─ pace.py        # 流量消耗节奏计算（周期时间进度 vs 已用占比）
 ├─ state.py       # 进程内共享状态（客户端工厂、点数缓存等）
-├─ routes/        # auth / servers / power / snapshots / alerts / settings / meta
+├─ routes/        # auth / servers / power / snapshots / backups / alerts / settings / ops-log / meta
 ├─ kiwivm/        # KiwiVM API 封装（超时、重试、点数账本）与 mock 客户端
 └─ scheduler/     # sampler 采样器与 alerter 告警状态机
 ```
@@ -26,13 +27,14 @@ app/
 ```powershell
 python -m venv .venv                      # 首次执行
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-copy .env.example .env                    # 内容可留空
 .\.venv\Scripts\python.exe -m app --mock  # 离线演示，不消耗 API 点数
 ```
 
+（macOS / Linux 下：`python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m app --mock`。无需 `.env` 文件——配置项全部可留空，首次启动会自动生成 `SECRET_KEY`。）
+
 - 演示模式内置两台模拟服务器（Mock-A / Mock-B），登录密码打印在控制台。
 - 正式模式不带 `--mock` 启动（`.\.venv\Scripts\python.exe -m app`），登录后通过 `POST /api/servers` 录入真实 veid 与 api_key（在 KiwiVM 面板左侧的 API 页获取）。
-- 交互式 API 文档：<http://127.0.0.1:8000/docs>
+- 交互式 API 文档（`/docs`、`/redoc`、`/openapi.json`）已在内网安全加固中关闭：未挂载 `frontend/dist` 时返回 404；挂载后由 SPA 回退到应用首页（接口本身未启用）。
 
 ## 配置（backend/.env）
 

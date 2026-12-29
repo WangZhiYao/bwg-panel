@@ -39,9 +39,17 @@ async def login(body: LoginBody, request: Request, state: AppState = Depends(get
 
 
 @router.post("/logout")
-async def logout():
+async def logout(request: Request, state: AppState = Depends(get_state)):
     resp = JSONResponse({"ok": True})
-    resp.delete_cookie(auth.SESSION_COOKIE)
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    is_https = state.cookie_secure or forwarded_proto == "https" or request.url.scheme == "https"
+    resp.delete_cookie(
+        auth.SESSION_COOKIE,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
     return resp
 
 
