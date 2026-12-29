@@ -223,3 +223,4 @@ __marimo__/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/.secret_key

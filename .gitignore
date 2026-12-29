@@ -2,3 +2,8 @@
 .env
 .env.*
 !.env.example
+
+# 部署宿主机运行时数据（compose 挂载 ./data → /data：panel.db + .secret_key，
+# servers 表含真实 veid/api_key，严禁入库）
+/data/
+backend/data/
