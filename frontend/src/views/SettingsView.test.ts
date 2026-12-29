@@ -23,7 +23,7 @@ const settings: PanelSettings = {
   smtp_host: 'smtp.example.com', smtp_port: 465, smtp_user: 'panel@x.com',
   smtp_from: '', smtp_to: ['a@x.com', 'b@x.com'],
   // 用非默认值钉住 fillForm 回填：与表单初始默认值重合则漏写回填也会假绿
-  bark_server: 'https://bark.example.com', bark_key: 'dev-key-1', bark_group: 'alerts', bark_level: 'critical',
+  bark_server: 'https://bark.example.com', bark_group: 'alerts', bark_level: 'critical',
   threshold_warn: 0.8, threshold_critical: 0.95,
   threshold_disk: 0.9, threshold_mem: 0.92,
   alert_duration_seconds: 300,
@@ -31,6 +31,7 @@ const settings: PanelSettings = {
   // 非默认值钉住 fillForm：默认 remain/on，漏写回填会假绿
   traffic_display: 'used', traffic_pace: 'off',
   smtp_pass_set: false,
+  bark_key_set: false,
 }
 
 const server = {
@@ -79,7 +80,10 @@ describe('SettingsView', () => {
     expect(w.find('.tbl').text()).not.toContain('API Key')
     expect(w.find('.tbl').text()).not.toContain('●●●●●●')
     expect((input(w, 'Bark 服务器').element as HTMLInputElement).value).toBe('https://bark.example.com')
-    expect((input(w, 'Bark Device Key').element as HTMLInputElement).value).toBe('dev-key-1')
+    const barkKey = input(w, 'Bark Device Key').element as HTMLInputElement
+    expect(barkKey.value).toBe('')
+    expect(barkKey.type).toBe('password')
+    expect(barkKey.placeholder).toBe('未设置')
     expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('alerts')
     expect((w.find('select[aria-label="Bark 级别"]').element as HTMLSelectElement).value).toBe('critical')
     expect(w.text()).toContain('配置 Bark 后，告警通知只走 Bark，邮件停用')
@@ -98,7 +102,7 @@ describe('SettingsView', () => {
     expect(body.smtp_to).toEqual(['a@x.com', 'b@x.com'])
     expect(body.smtp_pass).toBeUndefined()
     expect(body.bark_server).toBe('https://bark.example.com')
-    expect(body.bark_key).toBe('dev-key-1')
+    expect(body.bark_key).toBeUndefined()
     expect(body.bark_group).toBe('alerts')
     expect(body.bark_level).toBe('critical')
     expect(body.traffic_display).toBe('used')
@@ -128,6 +132,21 @@ describe('SettingsView', () => {
     await w.find('form.panel button[type="submit"]').trigger('submit')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
     expect(vi.mocked(putSettings).mock.calls[0][0].alert_duration_seconds).toBe(600)
+  })
+
+  it('Bark Device Key：已保存时 placeholder 提示留空保持不变，输入才写入 payload', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ ...settings, bark_key_set: true })
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    const barkKey = input(w, 'Bark Device Key').element as HTMLInputElement
+    expect(barkKey.value).toBe('')
+    expect(barkKey.placeholder).toBe('已保存，留空保持不变')
+    await input(w, 'Bark Device Key').setValue('new-device-key')
+    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect(vi.mocked(putSettings).mock.calls[0][0].bark_key).toBe('new-device-key')
+    // 保存成功后输入框复位，避免明文密钥残留在 DOM
+    await vi.waitFor(() => expect((input(w, 'Bark Device Key').element as HTMLInputElement).value).toBe(''))
   })
 
   it('测试邮件：先保存，保存失败则不发', async () => {

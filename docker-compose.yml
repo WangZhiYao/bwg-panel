@@ -5,7 +5,9 @@ services:
     container_name: bwg-panel
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # 默认监听宿主机全部网卡接口（仅内网使用）。收紧方式：.env 里设
+      # PANEL_BIND=127.0.0.1（前置反代场景）或 NAS 的内网 IP（局域网直连场景）
+      - "${PANEL_BIND:-0.0.0.0}:8000:8000"
     environment:
       AUTH_DISABLED: ${AUTH_DISABLED:-0}
       # AUTH_DISABLED=1 时可不设；否则每次启动同步到面板

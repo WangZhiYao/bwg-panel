@@ -21,8 +21,8 @@ npm run build      # vue-tsc 类型检查 + vite build，产物位于 dist/；�
 
 - `src/api.ts`：后端接口封装（扁平错误统一转为 ApiError，区分 204 与网络错误）
 - `src/router.ts`：路由与登录守卫（未授权重定向到 /login，网络瞬断时放行）
-- `src/format.ts`：格式化纯函数（humanBytes / pct / 倒计时 / 点数）
+- `src/format.ts`：格式化纯函数（humanBytes / pct / 倒计时 / 点数 / 消耗节奏标签）
 - `src/chart-theme.ts`：ECharts 主题
-- `src/views/`：Login / Dashboard / Trends / Alerts / Settings
+- `src/views/`：Login / Dashboard / Trends / Alerts / OpsLog / Settings
 - `src/components/`：`ServerCard.vue`（双卡总览，内嵌 TrafficRing / ResourceBar）、`SnapshotMenu.vue`（快照管理菜单）、`TopBar.vue`（顶栏）、`ConfirmDialog.vue`（强确认弹窗）
 - `src/tokens.css`：设计令牌的唯一定义处，修改主题只需改动该文件

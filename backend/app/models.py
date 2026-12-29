@@ -165,9 +165,9 @@ def unnotified_alerts(db) -> list[dict]:
 
 def last_throttle_alert(db, server_id: int, type_: str = "cpu_throttle") -> dict | None:
     return db.query_one(
-        f"SELECT * FROM alerts WHERE server_id=? AND type='{type_}' "
+        "SELECT * FROM alerts WHERE server_id=? AND type=? "
         "ORDER BY triggered_at DESC LIMIT 1",
-        (server_id,),
+        (server_id, type_),
     )
 
 
@@ -179,6 +179,13 @@ SAMPLE_COLUMNS = (
     "swap_available_kb", "swap_total_kb",
     "load_average", "cpu_throttled", "disk_throttled",
 )
+
+
+def purge_old_samples(db, days: int = 90) -> int:
+    """删除早于 cutoff 的采样。cutoff 为 UTC isoformat(timespec=seconds)，与 ts 字符串比较口径一致。"""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    _, rowcount = db.execute("DELETE FROM samples WHERE ts < ?", (cutoff,))
+    return rowcount
 
 
 def insert_sample(db, *, server_id: int, ts: str, status: str, **optional) -> int:

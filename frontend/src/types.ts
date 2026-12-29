@@ -91,7 +91,6 @@ export interface PanelSettings {
   smtp_from: string
   smtp_to: string[]
   bark_server: string
-  bark_key: string
   bark_group: string
   bark_level: string
   threshold_warn: number
@@ -104,9 +103,11 @@ export interface PanelSettings {
   traffic_display: 'remain' | 'used'
   traffic_pace: 'on' | 'off'
   smtp_pass_set: boolean  // 只读派生态：是否已存密码（密码本身永不回传）
+  bark_key_set: boolean   // 只读派生态：是否已存 Device Key（密钥本身永不回传）
 }
 
-export interface SettingsUpdate extends Partial<Omit<PanelSettings, 'smtp_to' | 'smtp_pass_set'>> {
+export interface SettingsUpdate extends Partial<Omit<PanelSettings, 'smtp_to' | 'smtp_pass_set' | 'bark_key_set'>> {
   smtp_to?: string[]
   smtp_pass?: string
+  bark_key?: string  // 只写：省略=保留；空串=清除
 }

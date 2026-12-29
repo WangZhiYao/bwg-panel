@@ -4,9 +4,12 @@ POST JSON 到 {server}/{key}；HTTP 2xx 即成功。server 来自用户输入，
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
+import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from app import models
@@ -62,6 +65,44 @@ def bark_configured(db) -> bool:
     return load_bark_settings(db) is not None
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """3xx 一律不跟随：redirect_request 返回 None，由默认错误处理升为 HTTPError。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _ip_blocked(ip_str: str) -> bool:
+    if "%" in ip_str:
+        ip_str = ip_str.split("%", 1)[0]
+    ip = ipaddress.ip_address(ip_str)
+    candidates = [ip]
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        candidates.append(ip.ipv4_mapped)
+    return any(c.is_loopback or c.is_link_local or c.is_unspecified for c in candidates)
+
+
+def _assert_host_allowed(url: str) -> None:
+    """拒绝回环 / 链路本地 / 未指定；解析失败或任一地址命中即失败。消息不含 URL。"""
+    host = urllib.parse.urlparse(url).hostname
+    if not host:
+        raise RuntimeError("Bark 推送失败：无法解析目标主机")
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        raise RuntimeError("Bark 推送失败：无法解析目标主机") from None
+    if not infos:
+        raise RuntimeError("Bark 推送失败：无法解析目标主机")
+    for info in infos:
+        addr = info[4][0]
+        try:
+            blocked = _ip_blocked(addr)
+        except ValueError:
+            raise RuntimeError("Bark 推送失败：目标地址不允许") from None
+        if blocked:
+            raise RuntimeError("Bark 推送失败：目标地址不允许")
+
+
 def send_sync(settings: dict, title: str, body: str) -> None:
     """同步推送（线程池里跑）。抛异常即失败，重试/告警由调用方决定。"""
     url = f"{settings['server'].rstrip('/')}/{settings['key']}"
@@ -75,8 +116,10 @@ def send_sync(settings: dict, title: str, body: str) -> None:
         method="POST",
         headers={"Content-Type": "application/json; charset=utf-8"},
     )
+    _assert_host_allowed(url)
+    opener = urllib.request.build_opener(_NoRedirectHandler)
     try:
-        with urllib.request.urlopen(req, timeout=BARK_TIMEOUT_SECONDS) as resp:
+        with opener.open(req, timeout=BARK_TIMEOUT_SECONDS) as resp:
             status = getattr(resp, "status", 0)
             if not (200 <= status < 300):
                 raise RuntimeError(f"Bark 推送失败：HTTP {status}")
@@ -84,7 +127,7 @@ def send_sync(settings: dict, title: str, body: str) -> None:
         try:
             raise RuntimeError(f"Bark 推送失败：HTTP {e.code}") from e
         finally:
-            e.close()  # urlopen 在 with 之前抛出，fp 挂在异常上，须显式关闭避免 FD 延迟释放
+            e.close()  # opener.open 在 with 之前抛出，fp 挂在异常上，须显式关闭避免 FD 延迟释放
 
 
 async def send_bark(db, title: str, body: str) -> bool | None:

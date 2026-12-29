@@ -27,8 +27,21 @@ def test_me_requires_session(client):
 
 def test_logout_clears_session(client):
     client.post("/api/auth/login", json={"password": "pass1234"})
-    client.post("/api/auth/logout")
+    r = client.post("/api/auth/logout")
+    assert r.status_code == 200
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+    assert "secure" not in cookie
     assert client.get("/api/auth/me").status_code == 401
+
+
+def test_logout_cookie_secure_auto_for_https_proxy(client):
+    client.post("/api/auth/login", json={"password": "pass1234"})
+    r = client.post("/api/auth/logout", headers={"X-Forwarded-Proto": "https"})
+    assert r.status_code == 200
+    assert "secure" in r.headers["set-cookie"].lower()
+    assert "httponly" in r.headers["set-cookie"].lower()
 
 
 def test_login_rate_limited(make_app):
