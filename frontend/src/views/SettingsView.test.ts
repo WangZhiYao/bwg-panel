@@ -69,8 +69,11 @@ const input = (w: ReturnType<typeof mountView>, label: string) =>
 const selectTrigger = (w: ReturnType<typeof mountView>, label: string) =>
   w.find(`button[aria-label="${label}"]`)
 
+const sectionForm = (w: ReturnType<typeof mountView>, section: string) =>
+  w.get(`form[data-section="${section}"]`)
+
 const clearBarkButton = (w: ReturnType<typeof mountView>) =>
-  w.findAll('form.panel button').find(b => b.text() === '清除 Key 并停用 Bark')
+  w.findAll('form[data-section="bark"] button').find(b => b.text() === '清除 Key 并停用 Bark')
 
 async function mountWithBark() {
   vi.mocked(getSettings).mockResolvedValue({ ...settings, bark_key_set: true })
@@ -101,42 +104,83 @@ describe('SettingsView', () => {
     expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('alerts')
     expect(selectTrigger(w, 'Bark 级别').text()).toBe('critical')
     expect(w.text()).toContain('配置 Bark 后，告警通知只走 Bark，邮件停用')
+    expect(w.findAll('form[data-section] button[type="submit"]').map(b => b.text()))
+      .toEqual(['保存', '保存', '保存'])
+    expect(w.findAll('form[data-section] button[type="submit"]').map(b => b.attributes('aria-label')))
+      .toEqual(['保存告警与采样设置', '保存邮件通知设置', '保存 Bark 设置'])
+    expect(w.find('section[aria-labelledby="settings-general-title"] button[type="submit"]').exists()).toBe(false)
+    expect(w.text()).toContain('更改即时生效')
   })
 
-  it('保存：阈值转小数、收件人拆数组、空密码字段省略', async () => {
+  it('告警与采样保存：只提交本区字段并转换阈值百分比', async () => {
     const w = mountView()
     await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
-    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await sectionForm(w, 'alerts').trigger('submit')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
-    const body = vi.mocked(putSettings).mock.calls[0][0]
-    expect(body.threshold_warn).toBe(0.8)
-    expect(body.threshold_disk).toBe(0.9)
-    expect(body.threshold_mem).toBe(0.92)
-    expect(body.threshold_critical).toBe(0.95)
-    expect(body.smtp_to).toEqual(['a@x.com', 'b@x.com'])
-    expect(body.smtp_pass).toBeUndefined()
-    expect(body.bark_server).toBe('https://bark.example.com')
-    expect(body.bark_key).toBeUndefined()
-    expect(body.bark_group).toBe('alerts')
-    expect(body.bark_level).toBe('critical')
-    expect(body.traffic_display).toBe('used')
-    expect(body.traffic_pace).toBe('off')
+    expect(vi.mocked(putSettings).mock.calls[0][0]).toEqual({
+      threshold_warn: 0.8,
+      threshold_critical: 0.95,
+      threshold_disk: 0.9,
+      threshold_mem: 0.92,
+      alert_duration_seconds: 300,
+      sample_interval_seconds: 300,
+      timezone: 'Asia/Shanghai',
+    })
   })
 
-  it('通用卡片：非默认值回填，保存纳入额度字段', async () => {
+  it('邮件保存：只提交 SMTP 字段，收件人拆数组、空密码省略', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    await sectionForm(w, 'smtp').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect(vi.mocked(putSettings).mock.calls[0][0]).toEqual({
+      smtp_host: 'smtp.example.com',
+      smtp_port: 465,
+      smtp_user: 'panel@x.com',
+      smtp_pass: undefined,
+      smtp_from: '',
+      smtp_to: ['a@x.com', 'b@x.com'],
+    })
+  })
+
+  it('Bark 保存：只提交 Bark 字段，空 Key 省略', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    await sectionForm(w, 'bark').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect(vi.mocked(putSettings).mock.calls[0][0]).toEqual({
+      bark_server: 'https://bark.example.com',
+      bark_key: undefined,
+      bark_group: 'alerts',
+      bark_level: 'critical',
+    })
+  })
+
+  it('分区保存不会覆盖其他分区未保存的输入', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    await input(w, 'SMTP 主机').setValue('unsaved-smtp.example.com')
+    await input(w, 'Bark 分组').setValue('unsaved-group')
+    await sectionForm(w, 'alerts').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('unsaved-smtp.example.com')
+    expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('unsaved-group')
+    expect(Object.keys(vi.mocked(putSettings).mock.calls[0][0])).not.toContain('smtp_host')
+    expect(Object.keys(vi.mocked(putSettings).mock.calls[0][0])).not.toContain('bark_group')
+  })
+
+  it('通用卡片：非默认值回填，无保存按钮', async () => {
     const w = mountView()
     await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
     expect(selectTrigger(w, '额度显示').text()).toBe('已用')
     expect(selectTrigger(w, '额度消耗节奏').text()).toBe('关')
     expect(w.text()).toContain('通用')
-    await w.find('form.panel button[type="submit"]').trigger('submit')
-    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
-    const body = vi.mocked(putSettings).mock.calls[0][0]
-    expect(body.traffic_display).toBe('used')
-    expect(body.traffic_pace).toBe('off')
+    expect(w.text()).toContain('更改即时生效')
+    expect(w.find('section[aria-labelledby="settings-general-title"] button[type="submit"]').exists()).toBe(false)
   })
 
-  it('自定义下拉：展开选项并选择后随保存提交', async () => {
+  it('通用下拉：选择后即时 PUT 单字段，无需保存按钮', async () => {
+    vi.mocked(putSettings).mockResolvedValueOnce({ ...settings, traffic_display: 'remain' })
     const w = mountView()
     await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
     const trigger = w.get('button[aria-label="额度显示"]')
@@ -154,9 +198,20 @@ describe('SettingsView', () => {
     expect(w.get('button[aria-label="额度显示"]').text()).toBe('剩余')
     expect(w.find('[role="listbox"]').exists()).toBe(false)
 
-    await w.find('form.panel button[type="submit"]').trigger('submit')
-    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
-    expect(vi.mocked(putSettings).mock.calls[0][0].traffic_display).toBe('remain')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalledExactlyOnceWith({ traffic_display: 'remain' }))
+    expect(selectTrigger(w, '额度显示').text()).toBe('剩余')
+  })
+
+  it('通用下拉：保存失败时回滚到原值', async () => {
+    vi.mocked(putSettings).mockRejectedValueOnce(new Error('保存失败'))
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    expect(selectTrigger(w, '额度显示').text()).toBe('已用')
+    await selectTrigger(w, '额度显示').trigger('click')
+    const menu = w.get('[role="listbox"][aria-label="额度显示"]')
+    await menu.findAll('[role="option"]')[0].trigger('click')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalledExactlyOnceWith({ traffic_display: 'remain' }))
+    await vi.waitFor(() => expect(selectTrigger(w, '额度显示').text()).toBe('已用'))
   })
 
   it('持续时长：渲染默认值、修改后随保存提交', async () => {
@@ -166,7 +221,7 @@ describe('SettingsView', () => {
     expect(w.find('.info svg').exists()).toBe(true)  // ⓘ 图标 + 悬停提示承载说明文案
     expect(w.find('.info .tip-box').text()).toContain('0 = 立即告警')
     await input(w, '告警持续时长秒').setValue('600')
-    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await sectionForm(w, 'alerts').trigger('submit')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
     expect(vi.mocked(putSettings).mock.calls[0][0].alert_duration_seconds).toBe(600)
   })
@@ -179,7 +234,7 @@ describe('SettingsView', () => {
     expect(barkKey.value).toBe('')
     expect(barkKey.placeholder).toBe('已保存，留空保持不变')
     await input(w, 'Bark Device Key').setValue('new-device-key')
-    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await sectionForm(w, 'bark').trigger('submit')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
     expect(vi.mocked(putSettings).mock.calls[0][0].bark_key).toBe('new-device-key')
     // 保存成功后输入框复位，避免明文密钥残留在 DOM
@@ -248,18 +303,19 @@ describe('SettingsView', () => {
       finish = () => resolve({ ...settings })
     }))
     const w = await mountWithBark()
-    const form = w.get('form.panel')
+    const alertsForm = sectionForm(w, 'alerts')
     await clearBarkButton(w)!.trigger('click')
     await w.get('[role="alertdialog"] button.danger').trigger('click')
-    expect(form.findAll('button').every(b => b.element.disabled)).toBe(true)
+    expect(w.findAll('form[data-section] button').every(b => (b.element as HTMLButtonElement).disabled)).toBe(true)
+    expect(selectTrigger(w, '额度显示').attributes('disabled')).toBeDefined()
     expect(w.get('[role="alertdialog"] button.danger').element).toHaveProperty('disabled', true)
-    await form.trigger('submit')
+    await alertsForm.trigger('submit')
     expect(putSettings).toHaveBeenCalledExactlyOnceWith({ bark_key: '' })
     expect(sendTestEmail).not.toHaveBeenCalled()
     expect(testBark).not.toHaveBeenCalled()
     finish()
     await flushPromises()
-    expect(form.findAll('button').every(b => !b.element.disabled)).toBe(true)
+    expect(w.findAll('form[data-section] button').every(b => !(b.element as HTMLButtonElement).disabled)).toBe(true)
   })
 
   it.each([

@@ -4,7 +4,7 @@ import {
   ApiError, createServer, deleteServer, getSettings, getServers,
   putSettings, sendTestEmail, testBark, updateServer,
 } from '../api'
-import type { PanelSettings, ServerSummary } from '../types'
+import type { PanelSettings, ServerSummary, SettingsUpdate } from '../types'
 import { toast } from '../toast'
 import TopBar from '../components/TopBar.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -13,12 +13,15 @@ import SelectMenu, { type SelectOption } from '../components/SelectMenu.vue'
 
 const loading = ref(true)
 const failed = ref(false)
-const saving = ref(false)
+const savingGeneral = ref(false)
+type SaveSection = 'alerts' | 'smtp' | 'bark'
+const savingSection = ref<SaveSection | null>(null)
 const testing = ref(false)
 const testingBark = ref(false)
 const confirmBarkClear = ref(false)
 const clearingBark = ref(false)
-const settingsBusy = computed(() => saving.value || testing.value || testingBark.value || confirmBarkClear.value)
+const settingsBusy = computed(() =>
+  savingGeneral.value || savingSection.value !== null || testing.value || testingBark.value || confirmBarkClear.value)
 const servers = ref<ServerSummary[]>([])
 const passSet = ref(false)
 const barkKeySet = ref(false)
@@ -62,22 +65,51 @@ const barkLevelOptions: SelectOption[] = [
 ]
 
 function setTrafficDisplay(v: string | number | null) {
-  if (v === 'remain' || v === 'used') form.traffic_display = v
+  if (v === 'remain' || v === 'used') void saveGeneralSetting('traffic_display', v)
 }
 function setTrafficPace(v: string | number | null) {
-  if (v === 'on' || v === 'off') form.traffic_pace = v
+  if (v === 'on' || v === 'off') void saveGeneralSetting('traffic_pace', v)
 }
 function setBarkLevel(v: string | number | null) {
   form.bark_level = v == null ? '' : String(v)
+}
+
+/** 通用卡片是即时生效的偏好项：改完立即 PUT 单字段，失败回滚并提示。 */
+async function saveGeneralSetting(
+  field: 'traffic_display' | 'traffic_pace',
+  value: 'remain' | 'used' | 'on' | 'off',
+) {
+  if (settingsBusy.value) return
+  const previous = form[field]
+  if (previous === value) return
+  if (field === 'traffic_display') form.traffic_display = value as 'remain' | 'used'
+  else form.traffic_pace = value as 'on' | 'off'
+  savingGeneral.value = true
+  try {
+    const patch: SettingsUpdate = field === 'traffic_display'
+      ? { traffic_display: value as 'remain' | 'used' }
+      : { traffic_pace: value as 'on' | 'off' }
+    const s = await putSettings(patch)
+    form.traffic_display = s.traffic_display === 'used' ? 'used' : 'remain'
+    form.traffic_pace = s.traffic_pace === 'off' ? 'off' : 'on'
+  } catch (e) {
+    if (field === 'traffic_display') form.traffic_display = previous as 'remain' | 'used'
+    else form.traffic_pace = previous as 'on' | 'off'
+    toast(e instanceof ApiError ? e.message : '保存失败', 'danger')
+  } finally {
+    savingGeneral.value = false
+  }
 }
 
 function fillForm(s: PanelSettings) {
   form.smtp_host = s.smtp_host
   form.smtp_port = s.smtp_port
   form.smtp_user = s.smtp_user
+  form.smtp_pass = ''
   form.smtp_from = s.smtp_from
   form.smtp_to = s.smtp_to.join(', ')
   form.bark_server = s.bark_server
+  form.bark_key = ''
   form.bark_group = s.bark_group
   form.bark_level = s.bark_level
   form.threshold_warn = Math.round(s.threshold_warn * 100)
@@ -109,21 +141,35 @@ async function reload() {
 
 onMounted(reload)
 
-async function save(): Promise<boolean> {
-  if (settingsBusy.value) return false
-  saving.value = true
-  try {
-    const s = await putSettings({
-      smtp_host: form.smtp_host.trim(),
-      smtp_port: form.smtp_port,
-      smtp_user: form.smtp_user.trim(),
-      smtp_pass: form.smtp_pass || undefined,
-      smtp_from: form.smtp_from.trim(),
-      smtp_to: form.smtp_to.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
-      bark_server: form.bark_server.trim(),
-      bark_key: form.bark_key.trim() || undefined,
-      bark_group: form.bark_group.trim(),
-      bark_level: form.bark_level.trim(),
+function applySection(section: SaveSection, s: PanelSettings) {
+  if (section === 'alerts') {
+    form.threshold_warn = Math.round(s.threshold_warn * 100)
+    form.threshold_critical = Math.round(s.threshold_critical * 100)
+    form.threshold_disk = Math.round(s.threshold_disk * 100)
+    form.threshold_mem = Math.round(s.threshold_mem * 100)
+    form.alert_duration_seconds = s.alert_duration_seconds
+    form.sample_interval_seconds = s.sample_interval_seconds
+    form.timezone = s.timezone
+  } else if (section === 'smtp') {
+    form.smtp_host = s.smtp_host
+    form.smtp_port = s.smtp_port
+    form.smtp_user = s.smtp_user
+    form.smtp_pass = ''
+    form.smtp_from = s.smtp_from
+    form.smtp_to = s.smtp_to.join(', ')
+    passSet.value = s.smtp_pass_set
+  } else {
+    form.bark_server = s.bark_server
+    form.bark_key = ''
+    form.bark_group = s.bark_group
+    form.bark_level = s.bark_level
+    barkKeySet.value = s.bark_key_set
+  }
+}
+
+function sectionPayload(section: SaveSection): SettingsUpdate {
+  if (section === 'alerts') {
+    return {
       threshold_warn: form.threshold_warn / 100,
       threshold_critical: form.threshold_critical / 100,
       threshold_disk: form.threshold_disk / 100,
@@ -131,24 +177,44 @@ async function save(): Promise<boolean> {
       alert_duration_seconds: form.alert_duration_seconds,
       sample_interval_seconds: form.sample_interval_seconds,
       timezone: form.timezone.trim(),
-      traffic_display: form.traffic_display,
-      traffic_pace: form.traffic_pace,
-    })
-    fillForm(s)
-    form.smtp_pass = ''
-    form.bark_key = ''
+    }
+  }
+  if (section === 'smtp') {
+    return {
+      smtp_host: form.smtp_host.trim(),
+      smtp_port: form.smtp_port,
+      smtp_user: form.smtp_user.trim(),
+      smtp_pass: form.smtp_pass || undefined,
+      smtp_from: form.smtp_from.trim(),
+      smtp_to: form.smtp_to.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
+    }
+  }
+  return {
+    bark_server: form.bark_server.trim(),
+    bark_key: form.bark_key.trim() || undefined,
+    bark_group: form.bark_group.trim(),
+    bark_level: form.bark_level.trim(),
+  }
+}
+
+async function saveSection(section: SaveSection): Promise<boolean> {
+  if (settingsBusy.value) return false
+  savingSection.value = section
+  try {
+    const s = await putSettings(sectionPayload(section))
+    applySection(section, s)
     toast('设置已保存')
     return true
   } catch (e) {
     toast(e instanceof ApiError ? e.message : '保存失败', 'danger')
     return false
   } finally {
-    saving.value = false
+    savingSection.value = null
   }
 }
 
 async function testEmail() {
-  if (!(await save())) return          // 测试前先落库：测的就是表单当前配置
+  if (!(await saveSection('smtp'))) return  // 测试前先保存 SMTP 配置：测的就是当前邮件设置
   testing.value = true
   try {
     await sendTestEmail()
@@ -161,7 +227,7 @@ async function testEmail() {
 }
 
 async function sendTestBark() {
-  if (!(await save())) return
+  if (!(await saveSection('bark'))) return
   testingBark.value = true
   try {
     await testBark()
@@ -286,8 +352,8 @@ async function doDelete() {
         设置加载失败 —— <a role="button" tabindex="0" @click="reload" @keydown.enter.prevent="reload">重试</a>
       </p>
       <template v-else>
-        <form class="panel form-panel" @submit.prevent="save">
-          <div class="panel-head"><div><h2>通用</h2><p class="sub">额度展示</p></div></div>
+        <section class="panel form-panel" aria-labelledby="settings-general-title">
+          <div class="panel-head"><div><h2 id="settings-general-title">通用</h2><p class="sub">额度展示 · 更改即时生效</p></div></div>
           <div class="divider" />
           <div class="fields two">
             <div class="field">
@@ -311,8 +377,9 @@ async function doDelete() {
               />
             </div>
           </div>
+        </section>
 
-          <div class="divider" />
+        <form class="panel form-panel" data-section="alerts" @submit.prevent="saveSection('alerts')">
           <div class="panel-head"><div><h2>告警与采样</h2><p class="sub">阈值与采集周期</p></div></div>
           <div class="divider" />
           <div class="fields">
@@ -329,8 +396,12 @@ async function doDelete() {
             <label>采样间隔（秒，60–3600）<input v-model.number="form.sample_interval_seconds" type="number" min="60" max="3600" step="10" aria-label="采样间隔秒" required></label>
             <label class="span-all">时区（日耗分桶）<input v-model="form.timezone" placeholder="Asia/Shanghai" aria-label="时区" required></label>
           </div>
+          <div class="actions">
+            <button type="submit" class="btn primary" :disabled="settingsBusy" aria-label="保存告警与采样设置">{{ savingSection === 'alerts' ? '保存中…' : '保存' }}</button>
+          </div>
+        </form>
 
-          <div class="divider" />
+        <form class="panel form-panel" data-section="smtp" @submit.prevent="saveSection('smtp')">
           <div class="panel-head"><div><h2>邮件通知（SMTP）</h2><p class="sub">告警触发与恢复邮件</p></div></div>
           <div class="divider" />
           <div class="fields two">
@@ -342,10 +413,12 @@ async function doDelete() {
             <label>收件人（逗号分隔）<input v-model="form.smtp_to" placeholder="me@example.com" aria-label="收件人"></label>
           </div>
           <div class="actions">
+            <button type="submit" class="btn primary" :disabled="settingsBusy" aria-label="保存邮件通知设置">{{ savingSection === 'smtp' ? '保存中…' : '保存' }}</button>
             <button type="button" class="btn" :disabled="settingsBusy" @click="testEmail">{{ testing ? '发送中…' : '发送测试邮件（先保存）' }}</button>
           </div>
+        </form>
 
-          <div class="divider" />
+        <form class="panel form-panel" data-section="bark" @submit.prevent="saveSection('bark')">
           <div class="panel-head"><div><h2>Bark 推送</h2><p class="sub">配置 Bark 后，告警通知只走 Bark，邮件停用</p></div></div>
           <div class="divider" />
           <div class="fields two">
@@ -364,7 +437,7 @@ async function doDelete() {
             </div>
           </div>
           <div class="actions">
-            <button type="submit" class="btn primary" :disabled="settingsBusy">{{ saving ? '保存中…' : '保存设置' }}</button>
+            <button type="submit" class="btn primary" :disabled="settingsBusy" aria-label="保存 Bark 设置">{{ savingSection === 'bark' ? '保存中…' : '保存' }}</button>
             <button type="button" class="btn" :disabled="settingsBusy" @click="sendTestBark">{{ testingBark ? '发送中…' : '发送测试推送（先保存）' }}</button>
             <button v-if="barkKeySet" type="button" class="btn danger" :disabled="settingsBusy" @click="confirmBarkClear = true">清除 Key 并停用 Bark</button>
           </div>
