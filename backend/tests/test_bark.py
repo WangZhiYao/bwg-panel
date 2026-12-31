@@ -59,6 +59,22 @@ def _patch_outbound(monkeypatch, open_fn, ips=("1.1.1.1",)):
     monkeypatch.setattr(urllib.request, "build_opener", lambda *a, **k: _Opener())
 
 
+@pytest.mark.parametrize("server", [
+    "http://", "https:///path", "http://[::1", "https://[fd00::1]extra",
+    "https://host:invalid", "https://host:65536", "https://invalid host",
+    "https://host:", "http://[::1]:", "https://.", "https://-",
+])
+def test_valid_bark_server_rejects_malformed_urls(server):
+    assert bark.valid_bark_server(server) is False
+
+
+@pytest.mark.parametrize("server", [
+    "", "http://bark.local:8080/push/", "https://[fd00::1]:8443/push",
+])
+def test_valid_bark_server_accepts_default_and_custom_urls(server):
+    assert bark.valid_bark_server(server) is True
+
+
 def test_load_bark_settings_unconfigured(db):
     assert bark.load_bark_settings(db) is None
     assert bark.bark_configured(db) is False
@@ -92,6 +108,11 @@ def test_load_bark_settings_defaults_and_trim(db):
     assert got["group"] == "bwg-panel"
     assert got["level"] == ""
     assert bark.bark_configured(db) is True
+
+
+def test_load_bark_settings_empty_server_uses_default(db):
+    _configure(db, bark_server="")
+    assert bark.load_bark_settings(db)["server"] == "https://api.day.app"
 
 
 def test_load_bark_settings_custom(db):
@@ -142,8 +163,8 @@ async def test_send_bark_omits_empty_level(db, monkeypatch):
     assert "level" not in captured["data"]
 
 
-async def test_send_bark_strips_server_slash(db, monkeypatch):
-    _configure(db, bark_server="https://bark.example.com/")
+async def test_send_bark_appends_encoded_key_to_server_path(db, monkeypatch):
+    _configure(db, bark_server="HTTP://bark.local:8080/push/?source=panel", bark_key="a/b?c#d e%f")
     captured = {}
 
     def fake_urlopen(req, timeout=None):
@@ -152,7 +173,7 @@ async def test_send_bark_strips_server_slash(db, monkeypatch):
 
     _patch_outbound(monkeypatch, fake_urlopen)
     assert await bark.send_bark(db, "t", "b") is True
-    assert captured["url"] == "https://bark.example.com/devicekey"
+    assert captured["url"] == "http://bark.local:8080/push/a%2Fb%3Fc%23d%20e%25f?source=panel"
 
 
 async def test_send_bark_non_2xx_retries_then_false(db, monkeypatch):

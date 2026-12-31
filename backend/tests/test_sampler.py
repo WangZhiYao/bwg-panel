@@ -220,13 +220,13 @@ async def test_mock_seed_survives_first_round(tmp_path):
     assert len([r for r in rows if r["type"] == "collect_error"]) == 1
 
 
-async def test_sample_all_purges_old_samples_once_per_day(tmp_path):
+async def test_sample_all_purges_old_samples_once_per_day(tmp_path, monkeypatch):
     """90 天前样本删除、新样本保留；同日第二次 sample_all 不再 purge。"""
     from datetime import datetime, timedelta, timezone
 
     from app.scheduler import sampler as sampler_mod
 
-    sampler_mod._last_purge_date = None
+    monkeypatch.setattr(sampler_mod, "_last_purge_date", None)
     state = make_state(tmp_path)
     server = models.create_server(state.db, name="A", veid="9000001", api_key="mock")
     old_ts = (datetime.now(timezone.utc) - timedelta(days=91)).isoformat(timespec="seconds")
@@ -246,4 +246,3 @@ async def test_sample_all_purges_old_samples_once_per_day(tmp_path):
     tss2 = {r["ts"] for r in models.samples_since(state.db, server["id"], "1970-01-01T00:00:00+00:00")}
     assert old2 in tss2  # 同日去重：第二次不执行 purge
     state.db.close()
-    sampler_mod._last_purge_date = None

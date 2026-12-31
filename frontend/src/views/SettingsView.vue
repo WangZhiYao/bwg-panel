@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   ApiError, createServer, deleteServer, getSettings, getServers,
   putSettings, sendTestEmail, testBark, updateServer,
@@ -15,6 +15,9 @@ const failed = ref(false)
 const saving = ref(false)
 const testing = ref(false)
 const testingBark = ref(false)
+const confirmBarkClear = ref(false)
+const clearingBark = ref(false)
+const settingsBusy = computed(() => saving.value || testing.value || testingBark.value || confirmBarkClear.value)
 const servers = ref<ServerSummary[]>([])
 const passSet = ref(false)
 const barkKeySet = ref(false)
@@ -80,7 +83,7 @@ async function reload() {
 onMounted(reload)
 
 async function save(): Promise<boolean> {
-  if (saving.value) return false
+  if (settingsBusy.value) return false
   saving.value = true
   try {
     const s = await putSettings({
@@ -118,7 +121,6 @@ async function save(): Promise<boolean> {
 }
 
 async function testEmail() {
-  if (testing.value) return
   if (!(await save())) return          // 测试前先落库：测的就是表单当前配置
   testing.value = true
   try {
@@ -132,7 +134,6 @@ async function testEmail() {
 }
 
 async function sendTestBark() {
-  if (testingBark.value) return
   if (!(await save())) return
   testingBark.value = true
   try {
@@ -142,6 +143,22 @@ async function sendTestBark() {
     toast(e instanceof ApiError ? e.message : '发送失败', 'danger')
   } finally {
     testingBark.value = false
+  }
+}
+
+async function clearBarkKey() {
+  if (!confirmBarkClear.value || clearingBark.value) return
+  clearingBark.value = true
+  try {
+    const s = await putSettings({ bark_key: '' })
+    barkKeySet.value = s.bark_key_set
+    form.bark_key = ''
+    confirmBarkClear.value = false
+    toast('已清除 Key 并停用 Bark')
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : '停用 Bark 失败', 'danger')
+  } finally {
+    clearingBark.value = false
   }
 }
 
@@ -290,7 +307,7 @@ async function doDelete() {
             <label>收件人（逗号分隔）<input v-model="form.smtp_to" placeholder="me@example.com" aria-label="收件人"></label>
           </div>
           <div class="actions">
-            <button type="button" class="btn" :disabled="testing" @click="testEmail">{{ testing ? '发送中…' : '发送测试邮件（先保存）' }}</button>
+            <button type="button" class="btn" :disabled="settingsBusy" @click="testEmail">{{ testing ? '发送中…' : '发送测试邮件（先保存）' }}</button>
           </div>
 
           <div class="divider" />
@@ -311,8 +328,9 @@ async function doDelete() {
             </label>
           </div>
           <div class="actions">
-            <button type="submit" class="btn primary" :disabled="saving">{{ saving ? '保存中…' : '保存设置' }}</button>
-            <button type="button" class="btn" :disabled="testingBark" @click="sendTestBark">{{ testingBark ? '发送中…' : '发送测试推送（先保存）' }}</button>
+            <button type="submit" class="btn primary" :disabled="settingsBusy">{{ saving ? '保存中…' : '保存设置' }}</button>
+            <button type="button" class="btn" :disabled="settingsBusy" @click="sendTestBark">{{ testingBark ? '发送中…' : '发送测试推送（先保存）' }}</button>
+            <button v-if="barkKeySet" type="button" class="btn danger" :disabled="settingsBusy" @click="confirmBarkClear = true">清除 Key 并停用 Bark</button>
           </div>
         </form>
 
@@ -356,6 +374,13 @@ async function doDelete() {
         </section>
       </template>
     </main>
+    <ConfirmDialog
+      v-if="confirmBarkClear"
+      title="清除 Key 并停用 Bark"
+      message="清除后，告警将恢复使用已配置的 SMTP。若未配置 SMTP，则不再发送外部通知。"
+      confirm-text="清除并停用" danger :busy="clearingBark"
+      @confirm="clearBarkKey" @cancel="confirmBarkClear = false"
+    />
     <ConfirmDialog
       v-if="deleting"
       title="删除服务器"
@@ -403,7 +428,7 @@ input:focus, select:focus { border-color: var(--primary); box-shadow: var(--focu
   font-size: 11.5px; line-height: 1.5; box-shadow: var(--shadow-md); z-index: 5; pointer-events: none;
 }
 .info:hover .tip-box, .info:focus-visible .tip-box { display: block; }
-.actions { display: flex; gap: 10px; padding: 0 22px 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 22px 20px; }
 
 .btn {
   height: 36px; padding: 0 16px; border: 0; border-radius: 999px;

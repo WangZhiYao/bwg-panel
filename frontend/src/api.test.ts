@@ -233,6 +233,12 @@ describe('M4 端点 URL 契约', () => {
     expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string)).toEqual({ smtp_pass: '' })
   })
 
+  it('putSettings 序列化用于停用 Bark 的空 Key', async () => {
+    const fn = mockFetch(200, {})
+    await putSettings({ bark_key: '' })
+    expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string)).toEqual({ bark_key: '' })
+  })
+
   it('sendTestEmail POST', async () => {
     const fn = mockFetch(200, { ok: true })
     await sendTestEmail()

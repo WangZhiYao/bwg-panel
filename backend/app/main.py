@@ -28,6 +28,8 @@ class SPAStaticFiles(StaticFiles):
     """SPA 深链回退：非 /api 的未知路径返回 index.html（/trends、/login 刷新可用）。"""
 
     async def get_response(self, path: str, scope):
+        if scope["path"].removesuffix("/") in ("/docs", "/redoc", "/openapi.json"):
+            raise StarletteHTTPException(status_code=404)
         try:
             response = await super().get_response(path, scope)
         except StarletteHTTPException as exc:

@@ -86,7 +86,7 @@ docker run -d --name bwg-panel --restart unless-stopped \
 ```
 
 > [!NOTE]
-> 会话签名密钥自动生成并持久化于数据卷（`/data/.secret_key`），重建容器或升级镜像后登录态保持有效；修改管理员密码只需更新 `ADMIN_PASSWORD` 并重启容器。注意：`docker run` 示例用的是命名卷 `bwg-data`（数据在 Docker 卷里）；compose 部署则是宿主机 `./data` 目录，备份与迁移方式见「数据与备份」。
+> 会话签名密钥自动生成并持久化于数据卷（`/data/.secret_key`），重建容器或升级镜像后登录态保持有效；修改管理员密码只需更新 `ADMIN_PASSWORD` 并重启容器。
 
 ### 环境变量
 
@@ -105,19 +105,21 @@ docker run -d --name bwg-panel --restart unless-stopped \
 
 ### 数据与备份
 
-服务器档案、采样历史、告警与设置全部存储于单个 SQLite 文件（compose 目录旁的宿主机 `data/` 目录，容器内路径 `/data/panel.db`；同目录的 `.secret_key` 是会话签名密钥）。在线安全备份：
+服务器档案、采样历史、告警与设置全部存储于单个 SQLite 文件（命名卷 `bwg-data`，容器内路径 `/data/panel.db`）。采样记录默认保留 90 天，采样器按 UTC 日期每日清理超期记录。
+
+在线安全备份：
 
 ```bash
 docker exec bwg-panel python -c "import sqlite3; sqlite3.connect('/data/panel.db').execute(\"VACUUM INTO '/data/backup.db'\")"
 docker cp bwg-panel:/data/backup.db ./backup.db
 ```
 
-迁移到新机器：停止容器，用备份文件替换宿主机 `data/` 内的 `panel.db`（连同 `.secret_key` 一起迁移可保留已登录会话与免重置密码），再启动。不要直接复制运行中的 `panel.db`——WAL 未合并时副本可能不完整，用上面的 `VACUUM INTO`。
+运行中请使用上面的 `VACUUM INTO` 生成完整备份，以包含尚未合并到 `panel.db` 的 WAL 数据。迁移到新机器时，停止容器，以备份文件替换卷内的 `panel.db`，再启动。一并迁移卷内的 `.secret_key` 可保留已登录会话。
 
 ### 公网访问
 
 > [!IMPORTANT]
-> 容器映射的 8000 端口为明文 HTTP，仅适用于内网。公网访问应在前端部署 Caddy 或 Nginx 反向代理并启用 HTTPS；面板会识别 `X-Forwarded-Proto: https` 自动启用 Secure Cookie，无需额外配置。compose 默认把端口绑到宿主机全部网卡接口；如需收紧，在 `.env` 设置 `PANEL_BIND=127.0.0.1`（反代场景）或 NAS 的内网 IP（局域网直连场景）。
+> 容器映射的 8000 端口为明文 HTTP，仅适用于内网。公网访问应在前端部署 Caddy 或 Nginx 反向代理并启用 HTTPS；面板会识别 `X-Forwarded-Proto: https` 自动启用 Secure Cookie，无需额外配置。
 >
 > 面板一旦公网可达，务必保持 `AUTH_DISABLED` 未设置（默认关闭）；免鉴权模式仅限完全可信内网。
 
@@ -136,7 +138,7 @@ docker run --rm -p 8000:8000 bwg-panel python -m app --host 0.0.0.0 --mock
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m app --mock      # http://127.0.0.1:8000/docs
+.\.venv\Scripts\python.exe -m app --mock      # http://127.0.0.1:8000/api/health
 ```
 
 前端（`frontend/` 目录，另开终端）：

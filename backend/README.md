@@ -34,7 +34,7 @@ python -m venv .venv                      # 首次执行
 
 - 演示模式内置两台模拟服务器（Mock-A / Mock-B），登录密码打印在控制台。
 - 正式模式不带 `--mock` 启动（`.\.venv\Scripts\python.exe -m app`），登录后通过 `POST /api/servers` 录入真实 veid 与 api_key（在 KiwiVM 面板左侧的 API 页获取）。
-- 交互式 API 文档（`/docs`、`/redoc`、`/openapi.json`）已在内网安全加固中关闭：未挂载 `frontend/dist` 时返回 404；挂载后由 SPA 回退到应用首页（接口本身未启用）。
+- 交互式 API 文档已关闭。`/docs`、`/redoc`、`/openapi.json` 及其带尾斜杠的路径始终返回 404，包括挂载 `frontend/dist` 时。
 
 ## 配置（backend/.env）
 
@@ -50,8 +50,9 @@ python -m venv .venv                      # 首次执行
 
 ## 数据与备份
 
-- 数据库位于 `backend/data/panel.db`（SQLite，WAL 模式，目录已被 .gitignore 忽略）；服务器档案、采样历史、告警与设置全部存储于该文件。
-- 备份可先停止服务再复制文件，或在线执行：
+- 本地开发时，数据库默认位于 `backend/data/panel.db`（SQLite，WAL 模式）；服务器档案、采样历史、告警与设置全部存储于该文件。
+- Docker 部署将数据库存于命名卷 `bwg-data`，容器内路径为 `/data/panel.db`。备份与迁移见[数据与备份](../README.md#数据与备份)。
+- 本地开发可先停止服务再复制文件，或在线执行：
   `.\.venv\Scripts\python.exe -c "import sqlite3; sqlite3.connect('data/panel.db').execute(\"VACUUM INTO 'backup.db'\")"`
 
 ## 测试

@@ -421,30 +421,44 @@ async def test_disk_high_duration_shortened_mid_window(tmp_path):
 
 # ---------- 通知通道：Bark 优先于 SMTP ----------
 
-async def test_send_and_track_bark_configured_skips_mailer(tmp_path, monkeypatch):
-    """Bark 已配置 → 只走 Bark，mailer.send_mail 不被调用。"""
+async def test_send_and_track_switches_to_smtp_after_bark_key_is_cleared(tmp_path, monkeypatch):
+    """Bark 配置时只走 Bark，清除 Key 后下次告警走 SMTP。"""
     monkeypatch.setattr(alerter, "_send_and_track", _ORIGINAL_SEND_AND_TRACK)
     state = make_state(tmp_path)
     server = make_server(state)
     models.set_setting(state.db, "bark_key", "devicekey")
-    mail_calls = {"n": 0}
+    models.set_setting(state.db, "smtp_host", "smtp.example.com")
+    models.set_setting(state.db, "smtp_user", "panel@example.com")
+    models.set_setting(state.db, "smtp_to", ["user@example.com"])
+    mail_calls = []
+    bark_calls = []
 
-    async def fake_mail(*a, **k):
-        mail_calls["n"] += 1
-        return True
+    def fake_smtp(settings, subject, body):
+        mail_calls.append((subject, body))
 
     async def fake_bark(db, title, body):
+        bark_calls.append((title, body))
         return True
 
-    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    monkeypatch.setattr(alerter.mailer, "send_sync", fake_smtp)
     monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
     aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
                               message="m", triggered_at="2026-09-12T00:00:00+00:00")
 
     await alerter._send_and_track(state, server, subject="s", body="b", alert_id=aid)
 
-    assert mail_calls["n"] == 0
+    assert not mail_calls
+    assert bark_calls == [("s", "b")]
     assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (aid,))["notified"] == 1
+
+    models.set_setting(state.db, "bark_key", "")
+    next_id = models.create_alert(state.db, server_id=server["id"], type_="disk_throttle",
+                                  message="m2", triggered_at="2026-09-12T00:05:00+00:00")
+    await alerter._send_and_track(state, server, subject="s2", body="b2", alert_id=next_id)
+
+    assert mail_calls == [("s2", "b2")]
+    assert bark_calls == [("s", "b")]
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (next_id,))["notified"] == 1
 
 
 async def test_send_and_track_falls_back_to_mail_when_bark_unconfigured(tmp_path, monkeypatch):
