@@ -66,6 +66,9 @@ function mountView() {
 const input = (w: ReturnType<typeof mountView>, label: string) =>
   w.find(`input[aria-label="${label}"]`)
 
+const selectTrigger = (w: ReturnType<typeof mountView>, label: string) =>
+  w.find(`button[aria-label="${label}"]`)
+
 const clearBarkButton = (w: ReturnType<typeof mountView>) =>
   w.findAll('form.panel button').find(b => b.text() === '清除 Key 并停用 Bark')
 
@@ -96,7 +99,7 @@ describe('SettingsView', () => {
     expect(barkKey.placeholder).toBe('未设置')
     expect(clearBarkButton(w)).toBeUndefined()
     expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('alerts')
-    expect((w.find('select[aria-label="Bark 级别"]').element as HTMLSelectElement).value).toBe('critical')
+    expect(selectTrigger(w, 'Bark 级别').text()).toBe('critical')
     expect(w.text()).toContain('配置 Bark 后，告警通知只走 Bark，邮件停用')
   })
 
@@ -123,14 +126,37 @@ describe('SettingsView', () => {
   it('通用卡片：非默认值回填，保存纳入额度字段', async () => {
     const w = mountView()
     await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
-    expect((w.find('select[aria-label="额度显示"]').element as HTMLSelectElement).value).toBe('used')
-    expect((w.find('select[aria-label="额度消耗节奏"]').element as HTMLSelectElement).value).toBe('off')
+    expect(selectTrigger(w, '额度显示').text()).toBe('已用')
+    expect(selectTrigger(w, '额度消耗节奏').text()).toBe('关')
     expect(w.text()).toContain('通用')
     await w.find('form.panel button[type="submit"]').trigger('submit')
     await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
     const body = vi.mocked(putSettings).mock.calls[0][0]
     expect(body.traffic_display).toBe('used')
     expect(body.traffic_pace).toBe('off')
+  })
+
+  it('自定义下拉：展开选项并选择后随保存提交', async () => {
+    const w = mountView()
+    await vi.waitFor(() => expect((input(w, 'SMTP 主机').element as HTMLInputElement).value).toBe('smtp.example.com'))
+    const trigger = w.get('button[aria-label="额度显示"]')
+    expect(trigger.attributes('aria-expanded')).toBe('false')
+    expect(trigger.text()).toBe('已用')
+
+    await trigger.trigger('click')
+    expect(w.get('button[aria-label="额度显示"]').attributes('aria-expanded')).toBe('true')
+    const menu = w.get('[role="listbox"][aria-label="额度显示"]')
+    const options = menu.findAll('[role="option"]')
+    expect(options.map(o => o.text())).toEqual(['剩余', '已用'])
+    expect(options[1].attributes('aria-selected')).toBe('true')
+
+    await options[0].trigger('click')
+    expect(w.get('button[aria-label="额度显示"]').text()).toBe('剩余')
+    expect(w.find('[role="listbox"]').exists()).toBe(false)
+
+    await w.find('form.panel button[type="submit"]').trigger('submit')
+    await vi.waitFor(() => expect(putSettings).toHaveBeenCalled())
+    expect(vi.mocked(putSettings).mock.calls[0][0].traffic_display).toBe('remain')
   })
 
   it('持续时长：渲染默认值、修改后随保存提交', async () => {

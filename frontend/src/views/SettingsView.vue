@@ -9,6 +9,7 @@ import { toast } from '../toast'
 import TopBar from '../components/TopBar.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Icon from '../components/Icon.vue'
+import SelectMenu, { type SelectOption } from '../components/SelectMenu.vue'
 
 const loading = ref(true)
 const failed = ref(false)
@@ -43,6 +44,32 @@ const form = reactive({
   traffic_display: 'remain' as 'remain' | 'used',
   traffic_pace: 'on' as 'on' | 'off',
 })
+
+const trafficDisplayOptions: SelectOption[] = [
+  { value: 'remain', label: '剩余' },
+  { value: 'used', label: '已用' },
+]
+const trafficPaceOptions: SelectOption[] = [
+  { value: 'on', label: '开' },
+  { value: 'off', label: '关' },
+]
+const barkLevelOptions: SelectOption[] = [
+  { value: '', label: '不传' },
+  { value: 'active', label: 'active' },
+  { value: 'timeSensitive', label: 'timeSensitive' },
+  { value: 'passive', label: 'passive' },
+  { value: 'critical', label: 'critical' },
+]
+
+function setTrafficDisplay(v: string | number | null) {
+  if (v === 'remain' || v === 'used') form.traffic_display = v
+}
+function setTrafficPace(v: string | number | null) {
+  if (v === 'on' || v === 'off') form.traffic_pace = v
+}
+function setBarkLevel(v: string | number | null) {
+  form.bark_level = v == null ? '' : String(v)
+}
 
 function fillForm(s: PanelSettings) {
   form.smtp_host = s.smtp_host
@@ -263,18 +290,26 @@ async function doDelete() {
           <div class="panel-head"><div><h2>通用</h2><p class="sub">额度展示</p></div></div>
           <div class="divider" />
           <div class="fields two">
-            <label>额度显示
-              <select v-model="form.traffic_display" aria-label="额度显示">
-                <option value="remain">剩余</option>
-                <option value="used">已用</option>
-              </select>
-            </label>
-            <label>额度消耗节奏
-              <select v-model="form.traffic_pace" aria-label="额度消耗节奏">
-                <option value="on">开</option>
-                <option value="off">关</option>
-              </select>
-            </label>
+            <div class="field">
+              <span class="field-label">额度显示</span>
+              <SelectMenu
+                :model-value="form.traffic_display"
+                :options="trafficDisplayOptions"
+                aria-label="额度显示"
+                :disabled="settingsBusy"
+                @update:model-value="setTrafficDisplay"
+              />
+            </div>
+            <div class="field">
+              <span class="field-label">额度消耗节奏</span>
+              <SelectMenu
+                :model-value="form.traffic_pace"
+                :options="trafficPaceOptions"
+                aria-label="额度消耗节奏"
+                :disabled="settingsBusy"
+                @update:model-value="setTrafficPace"
+              />
+            </div>
           </div>
 
           <div class="divider" />
@@ -317,15 +352,16 @@ async function doDelete() {
             <label>服务器<input v-model="form.bark_server" placeholder="https://api.day.app" aria-label="Bark 服务器"></label>
             <label>Device Key<input v-model="form.bark_key" type="password" :placeholder="barkKeySet ? '已保存，留空保持不变' : '未设置'" autocomplete="new-password" aria-label="Bark Device Key"></label>
             <label>分组<input v-model="form.bark_group" placeholder="bwg-panel" aria-label="Bark 分组"></label>
-            <label>级别
-              <select v-model="form.bark_level" aria-label="Bark 级别">
-                <option value="">不传</option>
-                <option value="active">active</option>
-                <option value="timeSensitive">timeSensitive</option>
-                <option value="passive">passive</option>
-                <option value="critical">critical</option>
-              </select>
-            </label>
+            <div class="field">
+              <span class="field-label">级别</span>
+              <SelectMenu
+                :model-value="form.bark_level"
+                :options="barkLevelOptions"
+                aria-label="Bark 级别"
+                :disabled="settingsBusy"
+                @update:model-value="setBarkLevel"
+              />
+            </div>
           </div>
           <div class="actions">
             <button type="submit" class="btn primary" :disabled="settingsBusy">{{ saving ? '保存中…' : '保存设置' }}</button>
@@ -410,16 +446,22 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 6px 22px 20px; }
 .fields.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .span-all { grid-column: 1 / -1; }
-label { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--ink-2); min-width: 0; }
-input, select {
+label, .field { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; color: var(--ink-2); min-width: 0; }
+.field-label { display: block; }
+input {
   width: 100%; height: 42px; padding: 0 13px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-md);
   background: var(--surface); color: var(--ink); font-size: 13px; outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-select { cursor: pointer; }
-input:hover, select:hover { border-color: var(--ink-3); }
-input:focus, select:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+input:hover { border-color: var(--ink-3); }
+input:focus { border-color: var(--primary); box-shadow: var(--focus-ring); }
+.field :deep(.select-menu) { display: flex; width: 100%; min-width: 0; }
+.field :deep(.trigger) {
+  height: 42px; padding: 0 14px 0 13px;
+  border-radius: var(--radius-md); font-size: 13px; gap: 10px;
+}
+.field :deep(.menu) { top: 48px; width: 100%; min-width: 100%; max-width: 100%; }
 .info { position: relative; display: inline-flex; align-items: center; margin-left: 4px; color: var(--ink-3); cursor: help; vertical-align: -2px; }
 .info:focus-visible { outline: none; color: var(--primary); }
 .tip-box {

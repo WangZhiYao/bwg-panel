@@ -309,7 +309,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
 .facts-tail { display: flex; align-items: center; gap: 8px; }
 .pace {
   display: inline-flex; align-items: center; font-weight: 550; font-size: 10.5px;
-  padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  padding: 1px 7px; border-radius: 6px; white-space: nowrap;
 }
 .pace.tone-ok { background: var(--ok-bg); color: var(--ok); }
 .pace.tone-warn { background: var(--warn-bg); color: var(--warn); }

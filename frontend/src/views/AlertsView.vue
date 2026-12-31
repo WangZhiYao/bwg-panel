@@ -146,7 +146,7 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
   margin: 0; padding: 16px 22px 8px;
   font-size: 11px; font-weight: 500; color: var(--ink-2);
 }
-.history-title { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 16px; }
+.history-title { border-top: 1px solid var(--border); margin-top: 0; padding-top: 8px; }
 .list { list-style: none; margin: 0; padding: 0; }
 .row {
   display: flex; gap: 12px; align-items: center;   /* 标签/按钮与两行正文垂直居中 */
