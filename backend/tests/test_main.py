@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 
+_DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+
 
 def test_health_no_auth(client):
     r = client.get("/api/health")
@@ -79,10 +81,35 @@ def test_admin_password_env_syncs_and_updates(tmp_path):
     ), "second-pass") == 200
 
 
-def test_docs_endpoints_disabled(client):
-    assert client.get("/docs").status_code == 404
-    assert client.get("/redoc").status_code == 404
-    assert client.get("/openapi.json").status_code == 404
+def test_docs_endpoints_disabled(make_app, monkeypatch, tmp_path):
+    monkeypatch.setattr("app.main._FRONTEND_DIST", tmp_path / "no-such-dist")
+    with TestClient(make_app()) as client:
+        for path in _DOCS_PATHS:
+            for suffix in ("", "/"):
+                r = client.get(path + suffix)
+                assert r.status_code == 404
+                assert r.json() == {"error": "error", "message": "Not Found"}
+
+
+def test_docs_endpoints_disabled_with_frontend_dist(make_app, monkeypatch, tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    home = "<html>BWG Panel</html>"
+    (dist / "index.html").write_text(home, encoding="utf-8")
+    (dist / "openapi.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("app.main._FRONTEND_DIST", dist)
+
+    with TestClient(make_app()) as client:
+        for path in _DOCS_PATHS:
+            for suffix in ("", "/"):
+                r = client.get(path + suffix)
+                assert r.status_code == 404
+                assert r.json() == {"error": "error", "message": "Not Found"}
+        for path in ("/", "/trends"):
+            r = client.get(path)
+            assert r.status_code == 200
+            assert r.text == home
+        assert client.get("/api/xxx").status_code == 404
 
 
 def test_scheduler_job_params_and_interval_reschedule(tmp_path):

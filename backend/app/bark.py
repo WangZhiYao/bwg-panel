@@ -21,6 +21,34 @@ BARK_TIMEOUT_SECONDS = 10
 BARK_LEVELS = frozenset({"active", "timeSensitive", "passive", "critical"})
 
 
+def valid_bark_server(server: str) -> bool:
+    """只校验 URL 结构，不解析 DNS。空串使用默认服务。"""
+    if not server:
+        return True
+    # urlsplit 会忽略部分控制字符，先拒绝原始 URL 中的空白和控制字符。
+    if any(c.isspace() or ord(c) < 32 or c in "\\\x7f" for c in server):
+        return False
+    try:
+        url = urllib.parse.urlsplit(server)
+        host = url.hostname
+        _ = url.port  # 访问时才会校验端口格式和范围
+    except ValueError:
+        return False
+    if url.scheme not in ("http", "https") or not host:
+        return False
+
+    # 方括号必须包住整个地址，右括号后只可接端口。
+    authority = url.netloc.rsplit("@", 1)[-1]
+    if authority.endswith(":"):
+        return False  # 空端口（如 https://host:）不是有效目标
+    if not any(c.isalnum() for c in host):
+        return False  # 无字母数字的 host（如 "."、"-"）无法构成可解析目标
+    if "[" in authority or "]" in authority:
+        address, closing, suffix = authority.partition("]")
+        return address.startswith("[") and bool(closing) and (not suffix or suffix.startswith(":"))
+    return True
+
+
 def load_bark_settings(db) -> dict | None:
     """读 settings 拼 Bark 配置；key 缺失视为未配置，返回 None。
 
@@ -38,7 +66,7 @@ def load_bark_settings(db) -> dict | None:
     if not isinstance(raw_server, str):
         return None
     server = raw_server.strip() or DEFAULTS["bark_server"]
-    if not (server.startswith("http://") or server.startswith("https://")):
+    if not server.lower().startswith(("http://", "https://")):
         return None
 
     raw_group = models.get_setting(db, "bark_group", DEFAULTS["bark_group"])
@@ -105,7 +133,9 @@ def _assert_host_allowed(url: str) -> None:
 
 def send_sync(settings: dict, title: str, body: str) -> None:
     """同步推送（线程池里跑）。抛异常即失败，重试/告警由调用方决定。"""
-    url = f"{settings['server'].rstrip('/')}/{settings['key']}"
+    key = urllib.parse.quote(settings["key"], safe="")
+    server = urllib.parse.urlsplit(settings["server"])
+    url = server._replace(path=f"{server.path.rstrip('/')}/{key}").geturl()
     payload: dict = {"title": title, "body": body, "group": settings["group"]}
     if settings.get("level"):
         payload["level"] = settings["level"]
@@ -143,4 +173,3 @@ async def send_bark(db, title: str, body: str) -> bool | None:
             if attempt == 2:
                 logger.exception("Bark 推送失败（已重试一次）")
                 return False
-    return False

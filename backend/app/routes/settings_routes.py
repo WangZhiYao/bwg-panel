@@ -125,10 +125,10 @@ async def put_settings(body: SettingsBody, state: AppState = Depends(get_state))
             updates[key] = updates[key].strip()
 
     server = updates.get("bark_server")
-    if server and not (server.startswith("http://") or server.startswith("https://")):
+    if server is not None and not bark.valid_bark_server(server):
         raise HTTPException(400, detail={
             "error": "invalid_bark_server",
-            "message": "Bark 服务器须以 http:// 或 https:// 开头"})
+            "message": "Bark 服务器须为带有效主机名的 HTTP 或 HTTPS 地址"})
 
     level = updates.get("bark_level")
     if level and level not in bark.BARK_LEVELS:

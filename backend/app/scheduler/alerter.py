@@ -55,7 +55,7 @@ def _fire_and_forget(coro) -> None:
 
     def _log_exc(t: asyncio.Task) -> None:
         if not t.cancelled() and t.exception() is not None:
-            logger.error("后台邮件任务异常", exc_info=t.exception())
+            logger.error("后台通知任务异常", exc_info=t.exception())
 
     task.add_done_callback(_log_exc)
 

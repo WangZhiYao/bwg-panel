@@ -12,6 +12,12 @@ class LoginBody(BaseModel):
     password: str
 
 
+def _is_https(request: Request, state: AppState) -> bool:
+    # 反代 HTTPS 自动识别（Caddy/Nginx 默认传 X-Forwarded-Proto）。
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return state.cookie_secure or forwarded_proto == "https" or request.url.scheme == "https"
+
+
 @router.post("/login")
 async def login(body: LoginBody, request: Request, state: AppState = Depends(get_state)):
     if state.auth_disabled:
@@ -26,14 +32,10 @@ async def login(body: LoginBody, request: Request, state: AppState = Depends(get
         state.login_limiter.record(ip)
         raise HTTPException(401, detail={"error": "bad_credentials", "message": "密码错误"})
     resp = JSONResponse({"ok": True})
-    # 反代 HTTPS 自动识别（Caddy/Nginx 默认传 X-Forwarded-Proto）；
-    # 无需额外配置 COOKIE_SECURE，直连 HTTP 时仍保持可用。
-    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    is_https = state.cookie_secure or forwarded_proto == "https" or request.url.scheme == "https"
     resp.set_cookie(
         auth.SESSION_COOKIE, state.sessions.issue(),
         max_age=auth.SESSION_TTL, httponly=True, samesite="lax",
-        secure=is_https,
+        secure=_is_https(request, state),
     )
     return resp
 
@@ -41,14 +43,12 @@ async def login(body: LoginBody, request: Request, state: AppState = Depends(get
 @router.post("/logout")
 async def logout(request: Request, state: AppState = Depends(get_state)):
     resp = JSONResponse({"ok": True})
-    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    is_https = state.cookie_secure or forwarded_proto == "https" or request.url.scheme == "https"
     resp.delete_cookie(
         auth.SESSION_COOKIE,
         path="/",
         httponly=True,
         samesite="lax",
-        secure=is_https,
+        secure=_is_https(request, state),
     )
     return resp
 

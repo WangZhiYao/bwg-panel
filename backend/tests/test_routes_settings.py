@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
-from app import models
+from app import bark, models
 
 
 def login(client):
@@ -142,20 +142,24 @@ def test_test_email_requires_config(client):
     assert r.json()["error"] == "smtp_not_configured"
 
 
-def test_put_settings_bark_validation(client):
+def test_put_settings_bark_validation(client, monkeypatch):
     login(client)
-    assert client.put("/api/settings", json={"bark_server": "ftp://x"}).json()["error"] == "invalid_bark_server"
-    assert client.put("/api/settings", json={"bark_server": "api.day.app"}).json()["error"] == "invalid_bark_server"
+    resolve_host = MagicMock(side_effect=AssertionError("保存 Bark 设置时不应解析 DNS"))
+    monkeypatch.setattr(bark.socket, "getaddrinfo", resolve_host)
+    for server in ("ftp://x", "api.day.app", "http://", "https:///path", "http://[::1", "https://host:"):
+        r = client.put("/api/settings", json={"bark_server": server})
+        assert r.status_code == 400
+        assert r.json()["error"] == "invalid_bark_server"
     assert client.put("/api/settings", json={"bark_level": "urgent"}).json()["error"] == "invalid_bark_level"
     r = client.put("/api/settings", json={
-        "bark_server": "https://bark.example.com",
+        "bark_server": " http://bark.local:8080/push/ ",
         "bark_key": " k ",
         "bark_group": " g ",
         "bark_level": "timeSensitive",
     })
     assert r.status_code == 200
     body = r.json()
-    assert body["bark_server"] == "https://bark.example.com"
+    assert body["bark_server"] == "http://bark.local:8080/push/"
     assert "bark_key" not in body
     assert body["bark_key_set"] is True
     assert body["bark_group"] == "g"
@@ -164,6 +168,8 @@ def test_put_settings_bark_validation(client):
     assert models.get_setting(db, "bark_key") == "k"
     r2 = client.put("/api/settings", json={"bark_server": "", "bark_level": ""})
     assert r2.status_code == 200
+    assert r2.json()["bark_server"] == ""
+    resolve_host.assert_not_called()
 
 
 def test_put_settings_bark_key_three_state(client):
@@ -185,6 +191,9 @@ def test_put_settings_bark_key_three_state(client):
     assert r3.status_code == 200
     assert models.get_setting(db, "bark_key") == ""
     assert r3.json()["bark_key_set"] is False
+    refreshed = client.get("/api/settings").json()
+    assert refreshed["bark_key_set"] is False
+    assert "bark_key" not in refreshed
 
     models.set_setting(db, "bark_key", "again")
     r4 = client.put("/api/settings", json={"bark_key": None})
@@ -201,7 +210,6 @@ def test_test_bark_requires_config(client):
 
 
 def test_test_bark_ok_and_failure(client, monkeypatch):
-    from app import bark
     login(client)
     db = client.app.state.state.db
     models.set_setting(db, "bark_key", "k")

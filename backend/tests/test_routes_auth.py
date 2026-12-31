@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.auth import SESSION_COOKIE
@@ -36,14 +37,6 @@ def test_logout_clears_session(client):
     assert client.get("/api/auth/me").status_code == 401
 
 
-def test_logout_cookie_secure_auto_for_https_proxy(client):
-    client.post("/api/auth/login", json={"password": "pass1234"})
-    r = client.post("/api/auth/logout", headers={"X-Forwarded-Proto": "https"})
-    assert r.status_code == 200
-    assert "secure" in r.headers["set-cookie"].lower()
-    assert "httponly" in r.headers["set-cookie"].lower()
-
-
 def test_login_rate_limited(make_app):
     from fastapi.testclient import TestClient
 
@@ -70,27 +63,25 @@ def test_validation_error_is_flat(client):
     assert "message" in body
 
 
-def test_login_cookie_secure_when_enabled(make_app):
-    app = make_app(cookie_secure=True)
-    with TestClient(app) as c:
-        r = c.post("/api/auth/login", json={"password": "pass1234"})
-        assert r.status_code == 200
-        assert "secure" in r.headers["set-cookie"].lower()
-
-
-def test_login_cookie_secure_off_by_default(client):
-    r = client.post("/api/auth/login", json={"password": "pass1234"})
-    assert r.status_code == 200
-    assert "secure" not in r.headers["set-cookie"].lower()
-
-
-def test_login_cookie_secure_auto_for_https_proxy(client):
-    r = client.post(
-        "/api/auth/login", json={"password": "pass1234"},
-        headers={"X-Forwarded-Proto": "https"},
-    )
-    assert r.status_code == 200
-    assert "secure" in r.headers["set-cookie"].lower()
+@pytest.mark.parametrize("scheme, cookie_secure, forwarded_proto, expected", [
+    ("http", False, "", False),
+    ("https", False, "", True),
+    ("http", True, "", True),
+    ("http", False, "https", True),
+    ("http", False, "HTTPS , http", True),
+    ("http", False, "http, https", False),
+])
+def test_login_and_logout_cookie_secure(make_app, scheme, cookie_secure, forwarded_proto, expected):
+    app = make_app(cookie_secure=cookie_secure)
+    headers = {"X-Forwarded-Proto": forwarded_proto} if forwarded_proto else {}
+    with TestClient(app, base_url=f"{scheme}://testserver") as client:
+        login = client.post("/api/auth/login", json={"password": "pass1234"}, headers=headers)
+        logout = client.post("/api/auth/logout", headers=headers)
+        for response in (login, logout):
+            assert response.status_code == 200
+            cookie = response.headers["set-cookie"].lower()
+            assert ("secure" in cookie) == expected
+            assert "httponly" in cookie
 
 
 def test_auth_disabled_bypasses_session(make_app):

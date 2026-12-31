@@ -34,6 +34,6 @@ backend/pytest.ini
 **/*.db-shm
 **/*.db-wal
 
-# 部署宿主机运行时数据（compose 挂载产生的 ./data：panel.db + .secret_key）
+# 排除本地运行时数据与会话签名密钥
 data
 **/.secret_key

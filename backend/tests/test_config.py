@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from app.config import load_config
@@ -7,7 +8,8 @@ def test_secret_key_generated_and_persisted(tmp_path):
     env_file = tmp_path / ".env"
     cfg = load_config(env_file=env_file)
     assert cfg.secret_key  # 自动生成非空
-    assert (env_file.stat().st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        assert (env_file.stat().st_mode & 0o777) == 0o600
 
     cfg2 = load_config(env_file=env_file)
     assert cfg2.secret_key == cfg.secret_key  # 第二次读取复用，不重复生成

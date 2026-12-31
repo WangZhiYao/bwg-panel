@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 vi.mock('../api', () => ({
@@ -66,6 +66,16 @@ function mountView() {
 const input = (w: ReturnType<typeof mountView>, label: string) =>
   w.find(`input[aria-label="${label}"]`)
 
+const clearBarkButton = (w: ReturnType<typeof mountView>) =>
+  w.findAll('form.panel button').find(b => b.text() === '清除 Key 并停用 Bark')
+
+async function mountWithBark() {
+  vi.mocked(getSettings).mockResolvedValue({ ...settings, bark_key_set: true })
+  const w = mountView()
+  await flushPromises()
+  return w
+}
+
 describe('SettingsView', () => {
   it('加载渲染：SMTP 值、收件人逗号串、阈值百分比、服务器表', async () => {
     const w = mountView()
@@ -84,6 +94,7 @@ describe('SettingsView', () => {
     expect(barkKey.value).toBe('')
     expect(barkKey.type).toBe('password')
     expect(barkKey.placeholder).toBe('未设置')
+    expect(clearBarkButton(w)).toBeUndefined()
     expect((input(w, 'Bark 分组').element as HTMLInputElement).value).toBe('alerts')
     expect((w.find('select[aria-label="Bark 级别"]').element as HTMLSelectElement).value).toBe('critical')
     expect(w.text()).toContain('配置 Bark 后，告警通知只走 Bark，邮件停用')
@@ -147,6 +158,108 @@ describe('SettingsView', () => {
     expect(vi.mocked(putSettings).mock.calls[0][0].bark_key).toBe('new-device-key')
     // 保存成功后输入框复位，避免明文密钥残留在 DOM
     await vi.waitFor(() => expect((input(w, 'Bark Device Key').element as HTMLInputElement).value).toBe(''))
+  })
+
+  it('停用 Bark：确认后只清除 Key，保留其他未保存的设置', async () => {
+    const w = await mountWithBark()
+    const key = input(w, 'Bark Device Key')
+    const group = input(w, 'Bark 分组')
+    const smtpHost = input(w, 'SMTP 主机')
+    await key.setValue('unsaved-key')
+    await group.setValue('unsaved-group')
+    await smtpHost.setValue('unsaved.example.com')
+    expect(clearBarkButton(w)!.attributes('type')).toBe('button')
+    await clearBarkButton(w)!.trigger('click')
+    const dialog = w.get('[role="alertdialog"]')
+    expect(dialog.text()).toContain('告警将恢复使用已配置的 SMTP')
+    expect(dialog.text()).toContain('若未配置 SMTP，则不再发送外部通知')
+    expect(putSettings).not.toHaveBeenCalled()
+
+    await dialog.get('button.danger').trigger('click')
+    await flushPromises()
+    expect(putSettings).toHaveBeenCalledExactlyOnceWith({ bark_key: '' })
+    expect(clearBarkButton(w)).toBeUndefined()
+    expect(w.find('[role="alertdialog"]').exists()).toBe(false)
+    expect(key.attributes('placeholder')).toBe('未设置')
+    expect((key.element as HTMLInputElement).value).toBe('')
+    expect((group.element as HTMLInputElement).value).toBe('unsaved-group')
+    expect((smtpHost.element as HTMLInputElement).value).toBe('unsaved.example.com')
+  })
+
+  it('停用 Bark：取消时保留已设置状态，不提交请求', async () => {
+    const w = await mountWithBark()
+    await clearBarkButton(w)!.trigger('click')
+    const dialog = w.get('[role="alertdialog"]')
+    await dialog.findAll('button').find(b => b.text() === '取消')!.trigger('click')
+    expect(w.find('[role="alertdialog"]').exists()).toBe(false)
+    expect(clearBarkButton(w)!.attributes('disabled')).toBeUndefined()
+    expect(input(w, 'Bark Device Key').attributes('placeholder')).toBe('已保存，留空保持不变')
+    expect(putSettings).not.toHaveBeenCalled()
+  })
+
+  it('停用 Bark：请求失败时保留 Key 状态和输入，可以再次确认', async () => {
+    vi.mocked(putSettings).mockRejectedValueOnce(new Error('请求失败'))
+    const w = await mountWithBark()
+    const key = input(w, 'Bark Device Key')
+    await key.setValue('unsaved-key')
+    await clearBarkButton(w)!.trigger('click')
+    const confirm = w.get('[role="alertdialog"] button.danger')
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(key.attributes('placeholder')).toBe('已保存，留空保持不变')
+    expect((key.element as HTMLInputElement).value).toBe('unsaved-key')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+
+    await confirm.trigger('click')
+    await flushPromises()
+    expect(vi.mocked(putSettings).mock.calls).toEqual([[{ bark_key: '' }], [{ bark_key: '' }]])
+    expect(clearBarkButton(w)).toBeUndefined()
+  })
+
+  it('停用 Bark：请求未完成时禁用保存、两种测试和重复确认', async () => {
+    let finish!: () => void
+    vi.mocked(putSettings).mockReturnValueOnce(new Promise(resolve => {
+      finish = () => resolve({ ...settings })
+    }))
+    const w = await mountWithBark()
+    const form = w.get('form.panel')
+    await clearBarkButton(w)!.trigger('click')
+    await w.get('[role="alertdialog"] button.danger').trigger('click')
+    expect(form.findAll('button').every(b => b.element.disabled)).toBe(true)
+    expect(w.get('[role="alertdialog"] button.danger').element).toHaveProperty('disabled', true)
+    await form.trigger('submit')
+    expect(putSettings).toHaveBeenCalledExactlyOnceWith({ bark_key: '' })
+    expect(sendTestEmail).not.toHaveBeenCalled()
+    expect(testBark).not.toHaveBeenCalled()
+    finish()
+    await flushPromises()
+    expect(form.findAll('button').every(b => !b.element.disabled)).toBe(true)
+  })
+
+  it.each([
+    ['发送测试邮件', sendTestEmail],
+    ['发送测试推送', testBark],
+  ] as const)('停用 Bark：保存及%s期间不可清除 Key', async (label, sendTest) => {
+    let finishSave!: () => void
+    let finishTest!: () => void
+    vi.mocked(putSettings).mockReturnValueOnce(new Promise(resolve => {
+      finishSave = () => resolve({ ...settings, bark_key_set: true })
+    }))
+    vi.mocked(sendTest).mockReturnValueOnce(new Promise(resolve => {
+      finishTest = () => resolve({ ok: true })
+    }))
+    const w = await mountWithBark()
+    await w.findAll('button').find(b => b.text().includes(label))!.trigger('click')
+    expect(putSettings).toHaveBeenCalledTimes(1)
+    expect(clearBarkButton(w)!.attributes('disabled')).toBeDefined()
+    expect(sendTest).not.toHaveBeenCalled()
+    finishSave()
+    await flushPromises()
+    expect(sendTest).toHaveBeenCalledTimes(1)
+    expect(clearBarkButton(w)!.attributes('disabled')).toBeDefined()
+    finishTest()
+    await flushPromises()
+    expect(clearBarkButton(w)!.attributes('disabled')).toBeUndefined()
   })
 
   it('测试邮件：先保存，保存失败则不发', async () => {

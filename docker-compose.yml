@@ -5,14 +5,12 @@ services:
     container_name: bwg-panel
     restart: unless-stopped
     ports:
-      # 默认监听宿主机全部网卡接口（仅内网使用）。收紧方式：.env 里设
-      # PANEL_BIND=127.0.0.1（前置反代场景）或 NAS 的内网 IP（局域网直连场景）
-      - "${PANEL_BIND:-0.0.0.0}:8000:8000"
+      - "8000:8000"
     environment:
       AUTH_DISABLED: ${AUTH_DISABLED:-0}
-      # AUTH_DISABLED=1 时可不设；否则每次启动同步到面板
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
-      # 宿主机目录挂载：数据落在 compose 文件旁的 ./data/（panel.db + .secret_key），
-      # 便于备份；entrypoint 会自动修正 root 所有目录的权限
-      - ./data:/data
+      - bwg-data:/data
+
+volumes:
+  bwg-data:
