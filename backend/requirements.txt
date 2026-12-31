@@ -1,7 +1,7 @@
 fastapi>=0.168.4
 uvicorn[standard]>=0.58.0
 httpx>=0.29.0
-httpx2>=2.18.1
+httpx2>=2.18.3
 apscheduler>=3.11.4,<4
 python-dotenv>=1.2.4
 itsdangerous>=2.2
