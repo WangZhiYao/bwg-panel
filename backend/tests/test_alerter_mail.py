@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from app import models
+from app import bark, mailer, models, notify
 from app.auth import LoginRateLimiter, SessionManager
 from app.db import Database
 from app.scheduler import alerter
@@ -30,13 +30,14 @@ def patch_send(monkeypatch, result):
         sent.append((subject, body))
         return result
 
-    monkeypatch.setattr(alerter.mailer, "send_mail", fake)
+    monkeypatch.setattr(mailer, "send_mail", fake)
     return sent
 
 
 async def test_send_and_track_success_marks_notified_and_clears_email_error(tmp_path, monkeypatch):
     state = make_state(tmp_path)
     server = make_server(state)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: True)
     aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
                               message="m", triggered_at="2026-09-12T00:00:00+00:00")
     eid = models.create_alert(state.db, server_id=server["id"], type_="email_error",
@@ -53,6 +54,7 @@ async def test_send_and_track_success_marks_notified_and_clears_email_error(tmp_
 async def test_send_and_track_failure_raises_email_error(tmp_path, monkeypatch):
     state = make_state(tmp_path)
     server = make_server(state)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: True)
     aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
                               message="m", triggered_at="2026-09-12T00:00:00+00:00")
     patch_send(monkeypatch, False)
@@ -85,7 +87,7 @@ async def test_send_and_track_unconfigured_is_noop(tmp_path, monkeypatch):
 async def test_retry_unnotified_sends_pending_only(tmp_path, monkeypatch):
     state = make_state(tmp_path)
     server = make_server(state)
-    monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: True)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: True)
     sent = patch_send(monkeypatch, True)
     a1 = models.create_alert(state.db, server_id=server["id"], type_="offline",
                              message="待补发", triggered_at="2026-09-12T00:00:00+00:00")
@@ -102,8 +104,8 @@ async def test_retry_unnotified_sends_pending_only(tmp_path, monkeypatch):
 async def test_retry_unnotified_skips_when_unconfigured(tmp_path, monkeypatch):
     state = make_state(tmp_path)
     make_server(state)
-    monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: False)
-    monkeypatch.setattr(alerter.bark, "bark_configured", lambda db: False)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: False)
+    monkeypatch.setattr(bark, "bark_configured", lambda db: False)
     sent = patch_send(monkeypatch, True)
 
     await alerter.retry_unnotified(state)
@@ -114,8 +116,8 @@ async def test_retry_unnotified_runs_when_only_bark_configured(tmp_path, monkeyp
     """Bark 已配置、SMTP 未配置时仍补发（走 Bark 通道）。"""
     state = make_state(tmp_path)
     server = make_server(state)
-    monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: False)
-    monkeypatch.setattr(alerter.bark, "bark_configured", lambda db: True)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: False)
+    monkeypatch.setattr(bark, "bark_configured", lambda db: True)
     bark_sent = []
 
     async def fake_bark(db, title, body):
@@ -125,8 +127,8 @@ async def test_retry_unnotified_runs_when_only_bark_configured(tmp_path, monkeyp
     async def fake_mail(*a, **k):
         raise AssertionError("mailer.send_mail 不应被调用")
 
-    monkeypatch.setattr(alerter.bark, "send_bark", fake_bark)
-    monkeypatch.setattr(alerter.mailer, "send_mail", fake_mail)
+    monkeypatch.setattr(bark, "send_bark", fake_bark)
+    monkeypatch.setattr(mailer, "send_mail", fake_mail)
     a1 = models.create_alert(state.db, server_id=server["id"], type_="offline",
                              message="待补发", triggered_at="2026-09-12T00:00:00+00:00")
 
@@ -140,7 +142,7 @@ async def test_retry_unnotified_age_guard_skips_young_rows(tmp_path, monkeypatch
     """本轮刚触发的告警（触发邮件可能尚在途中的后台任务里）不当场补发——防 §8 双发。"""
     state = make_state(tmp_path)
     server = make_server(state)
-    monkeypatch.setattr(alerter.mailer, "smtp_configured", lambda db: True)
+    monkeypatch.setattr(mailer, "smtp_configured", lambda db: True)
     sent = patch_send(monkeypatch, True)
     now = datetime.now(timezone.utc)
     a_old = models.create_alert(
@@ -155,3 +157,31 @@ async def test_retry_unnotified_age_guard_skips_young_rows(tmp_path, monkeypatch
     assert len(sent) == 1 and "旧的待补发" in sent[0][1]
     assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (a_old,))["notified"] == 1
     assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (a_young,))["notified"] == 0
+
+
+async def test_send_and_track_uses_registered_notifier(tmp_path, monkeypatch):
+    """新增通知方式只需实现 Notifier 协议并加入 NOTIFIERS。"""
+    class FakeNotifier:
+        name = "Fake"
+
+        def __init__(self):
+            self.calls = []
+
+        def configured(self, db):
+            return True
+
+        async def send(self, db, subject, body):
+            self.calls.append((subject, body))
+            return True
+
+    fake = FakeNotifier()
+    monkeypatch.setattr(notify, "NOTIFIERS", (fake,))
+    state = make_state(tmp_path)
+    server = make_server(state)
+    aid = models.create_alert(state.db, server_id=server["id"], type_="offline",
+                              message="m", triggered_at="2026-09-12T00:00:00+00:00")
+
+    await alerter._send_and_track(state, server, subject="s", body="b", alert_id=aid)
+
+    assert fake.calls == [("s", "b")]
+    assert state.db.query_one("SELECT notified FROM alerts WHERE id=?", (aid,))["notified"] == 1

@@ -11,8 +11,9 @@ app/
 ├─ db.py          # SQLite 连接与版本化迁移
 ├─ models.py      # 表定义与访问函数
 ├─ auth.py        # 登录、签名 Cookie 会话与登录限速
-├─ mailer.py      # SMTP 告警邮件
-├─ bark.py        # Bark 告警推送（配置后替代邮件）
+├─ mailer.py      # SMTP 告警邮件 + SMTPNotifier 实现
+├─ bark.py        # Bark 告警推送 + BarkNotifier 实现（与 SMTP 各自独立）
+├─ notify.py      # Notifier 通道协议与 NOTIFIERS 注册表（新增通道只需实现并注册）
 ├─ pace.py        # 流量消耗节奏计算（周期时间进度 vs 已用占比）
 ├─ state.py       # 进程内共享状态（客户端工厂、点数缓存等）
 ├─ routes/        # auth / servers / power / snapshots / backups / alerts / settings / ops-log / meta

@@ -173,3 +173,15 @@ async def send_bark(db, title: str, body: str) -> bool | None:
             if attempt == 2:
                 logger.exception("Bark 推送失败（已重试一次）")
                 return False
+
+
+class BarkNotifier:
+    """Bark 推送通知通道实现（Notifier 协议）。"""
+
+    name = "Bark"
+
+    def configured(self, db) -> bool:
+        return bark_configured(db)
+
+    async def send(self, db, subject: str, body: str) -> bool | None:
+        return await send_bark(db, subject, body)

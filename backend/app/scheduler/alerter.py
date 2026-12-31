@@ -9,7 +9,7 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from app import bark, mailer, models
+from app import models, notify
 from app.defaults import DEFAULTS
 
 logger = logging.getLogger(__name__)
@@ -267,40 +267,57 @@ async def _resolve(state, server: dict, alert: dict) -> None:
 
 async def _send_and_track(state, server: dict, *, subject: str, body: str,
                           alert_id: int | None) -> None:
-    """发送 + 记账：成功 → notified=1 并解除 email_error；失败 → 记 email_error。
+    """向所有已配置通道发送 + 记账（SMTP / Bark 各自独立，互不影响）。
 
-    Bark 已配置则只走 Bark，否则走 SMTP；两者都未配置 → 静默返回
+    任一通道成功 → notified=1；全部成功 → 解除 email_error；
+    任一通道失败 → 记/保留 email_error；都未配置 → 静默返回
     （notified 保持 0，配置完成后由 retry_unnotified 补发）。
     """
-    if bark.bark_configured(state.db):
-        sent = await bark.send_bark(state.db, subject, body)
-    else:
-        sent = await mailer.send_mail(state.db, subject, body)
-    if sent is None:
+    channels = [n for n in notify.NOTIFIERS if n.configured(state.db)]
+    if not channels:
         return
-    if sent:
+
+    async def deliver(channel) -> tuple[str, bool | None]:
+        try:
+            return channel.name, await channel.send(state.db, subject, body)
+        except Exception:
+            logger.exception("通知通道发送异常：%s", channel.name)
+            return channel.name, False
+
+    results = await asyncio.gather(*(deliver(channel) for channel in channels))
+    delivered = [name for name, ok in results if ok is True]
+    failed = [name for name, ok in results if ok is False]
+    if not delivered and not failed:
+        return
+
+    if delivered:
         if alert_id is not None:
             models.mark_notified(state.db, alert_id)
+
+    if failed:
+        logger.warning("通知通道发送失败：%s（告警「%s」）", " / ".join(failed), subject)
+        if models.active_alert(state.db, server["id"], "email_error") is None:
+            models.create_alert(
+                state.db, server_id=server["id"], type_="email_error",
+                message=(f"告警通知发送失败（{' / '.join(failed)}）：「{subject}」未送出，"
+                         "请检查通知渠道设置（Bark / SMTP）"),
+                triggered_at=_now_iso())
+
+    if delivered and not failed:
         act = models.active_alert(state.db, server["id"], "email_error")
-        if act:  # 任一封成功即恢复（§8；email_error 自身不发恢复邮件）
+        if act:  # 所有已配置通道均成功才算通道故障恢复（email_error 自身不发恢复通知）
             models.resolve_alert(state.db, act["id"], _now_iso())
-        return
-    if models.active_alert(state.db, server["id"], "email_error") is None:
-        models.create_alert(
-            state.db, server_id=server["id"], type_="email_error",
-            message=f"告警通知发送失败：「{subject}」未送出，请检查通知渠道设置（Bark / SMTP）",
-            triggered_at=_now_iso())
 
 
 async def retry_unnotified(state) -> None:
-    """每轮采样末尾补发：未解决且 notified=0 的告警（Bark/SMTP 恢复/配置后自动补齐）。
+    """每轮采样末尾补发：未解决且 notified=0 的告警（Bark/SMTP 任一配置后自动补齐）。
 
-    防双发（§8 同一告警只发一封触发邮件）：本轮刚触发的告警跳过一个采样间隔——
-    其 fire-and-forget 触发邮件可能仍卡在 SMTP 握手里（notified 尚为 0），此时补发
-    会与在途邮件撞车造成同一告警两封；宽限一轮后仍未落地（发送失败/未配置）的，
-    下一轮照常补发。
+    防双发（§8 同一告警只发一轮触发通知）：本轮刚触发的告警跳过一个采样间隔——
+    其 fire-and-forget 触发通知可能仍在 SMTP/Bark 发送途中（notified 尚为 0），此时
+    补发会与在途发送撞车造成同一告警重复发送；宽限一轮后仍未落地（全部发送失败/
+    未配置）的，下一轮照常补发。
     """
-    if not bark.bark_configured(state.db) and not mailer.smtp_configured(state.db):
+    if not any(n.configured(state.db) for n in notify.NOTIFIERS):
         return
     grace = float(models.get_setting(state.db, "sample_interval_seconds",
                                       DEFAULTS["sample_interval_seconds"]))

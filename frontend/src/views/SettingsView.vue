@@ -419,7 +419,7 @@ async function doDelete() {
         </form>
 
         <form class="panel form-panel" data-section="bark" @submit.prevent="saveSection('bark')">
-          <div class="panel-head"><div><h2>Bark 推送</h2><p class="sub">配置 Bark 后，告警通知只走 Bark，邮件停用</p></div></div>
+          <div class="panel-head"><div><h2>Bark 推送</h2><p class="sub">已配置的通道都会收到告警，SMTP 与 Bark 互不影响</p></div></div>
           <div class="divider" />
           <div class="fields two">
             <label>服务器<input v-model="form.bark_server" placeholder="https://api.day.app" aria-label="Bark 服务器"></label>
@@ -486,7 +486,7 @@ async function doDelete() {
     <ConfirmDialog
       v-if="confirmBarkClear"
       title="清除 Key 并停用 Bark"
-      message="清除后，告警将恢复使用已配置的 SMTP。若未配置 SMTP，则不再发送外部通知。"
+      message="清除后，告警不再推送到 Bark；已配置的 SMTP 不受影响。若两者都未配置，则不再发送外部通知。"
       confirm-text="清除并停用" danger :busy="clearingBark"
       @confirm="clearBarkKey" @cancel="confirmBarkClear = false"
     />

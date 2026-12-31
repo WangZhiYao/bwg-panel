@@ -89,3 +89,15 @@ async def send_mail(db, subject: str, body: str) -> bool | None:
                 logger.exception("邮件发送失败（已重试一次）")
                 return False
     return False
+
+
+class SMTPNotifier:
+    """SMTP 邮件通知通道实现（Notifier 协议）。"""
+
+    name = "SMTP"
+
+    def configured(self, db) -> bool:
+        return smtp_configured(db)
+
+    async def send(self, db, subject: str, body: str) -> bool | None:
+        return await send_mail(db, subject, body)
