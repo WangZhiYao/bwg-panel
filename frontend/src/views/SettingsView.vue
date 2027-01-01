@@ -511,6 +511,8 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
   background: var(--surface); border-radius: var(--radius-xl);
   box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 18px;
 }
+/* 下拉菜单为卡片内绝对定位，不能被卡片边缘裁切；服务器表格卡仍需 overflow: hidden 收圆角 */
+.form-panel { overflow: visible; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 20px 22px 12px; }
 .panel-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .panel-head .sub { margin: 3px 0 0; font-size: 11.5px; color: var(--ink-2); }
